@@ -24,10 +24,18 @@ TOKEN_LIFETIME_SECONDS = 50 * 60
 
 
 def apns_payload(notice: PushNotice) -> dict:
-    return {
+    payload = {
         "aps": {"alert": {"title": notice.title, "body": notice.body}, "sound": "default"},
         "message_id": notice.message_id,
     }
+    if notice.images:
+        # iOS only shows a banner picture through a Notification Service Extension in
+        # the app, which downloads `image_url` when mutable-content is set. Without that
+        # extension iOS ignores both, so this is safe to send before the extension exists.
+        payload["aps"]["mutable-content"] = 1
+        payload["image_url"] = notice.image_url
+        payload["images"] = notice.images
+    return payload
 
 
 class ApnsSender:

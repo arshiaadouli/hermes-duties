@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Button, FlatList, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Button, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
@@ -29,7 +29,15 @@ const toItem = m => ({
   title: m.title || 'Message',
   body: m.body ?? '',
   createdAt: Date.parse(m.created_at),
+  // Links to the event's pictures ({ banner, detail, plate }); null for a text-only message.
+  images: m.images ?? null,
 });
+
+// The id the server put in a push, from a tapped banner.
+const tappedMessageId = response => {
+  const request = response?.notification?.request;
+  return request?.content?.data?.message_id ?? request?.trigger?.remoteMessage?.data?.message_id ?? null;
+};
 
 // Adds server messages to the list, once each, newest first.
 function mergeMessages(current, incoming) {
@@ -52,10 +60,11 @@ export default function HomeScreen({navigation}) {
   const [webPermission, setWebPermission] = useState(getWebPermission());
 
   // Messages arrive as pushes; the list itself always comes from the server.
+  // Returns the server's list, or null when it could not be loaded.
   const loadHistory = useCallback(async () => {
     const id = deviceIdRef.current;
     if (!id || !SERVER_URL) {
-      return;
+      return null;
     }
     try {
       const list = await fetchMessages(id);
@@ -72,10 +81,26 @@ export default function HomeScreen({navigation}) {
         }
       }
       setMessages(current => mergeMessages(current, list));
+      return list;
     } catch (e) {
       console.warn(e);
+      return null;
     }
   }, []);
+
+  // A banner was tapped: show the message it was about, with its pictures.
+  const openTappedMessage = useCallback(
+    async response => {
+      const messageId = tappedMessageId(response);
+      Notifications.clearLastNotificationResponse(); // so this tap is not handled twice
+      const list = await loadHistory();
+      const message = messageId && list?.find(m => m.id === messageId);
+      if (message) {
+        navigation.navigate('Details', { message: toItem(message) });
+      }
+    },
+    [loadHistory, navigation],
+  );
 
   useEffect(() => {
     let registration = null;
@@ -91,6 +116,13 @@ export default function HomeScreen({navigation}) {
       setDeviceId(id);
       if (!SERVER_URL) {
         return;
+      }
+      // The app was closed and a banner tap started it: that tap came before any listener.
+      if (Platform.OS !== 'web') {
+        const launchedBy = Notifications.getLastNotificationResponse();
+        if (launchedBy) {
+          openTappedMessage(launchedBy);
+        }
       }
       // Registers now and after every token change; loads the list each time.
       registration = startRegistration(id, { onStatus: setStatus, onRegistered: loadHistory });
@@ -109,7 +141,7 @@ export default function HomeScreen({navigation}) {
     const receivedSub =
       Platform.OS === 'web' ? noSub : Notifications.addNotificationReceivedListener(() => loadHistory());
     const responseSub =
-      Platform.OS === 'web' ? noSub : Notifications.addNotificationResponseReceivedListener(() => loadHistory());
+      Platform.OS === 'web' ? noSub : Notifications.addNotificationResponseReceivedListener(openTappedMessage);
     const poll = Platform.OS === 'web' ? setInterval(() => loadHistory(), 5000) : null;
 
     return () => {
@@ -120,7 +152,7 @@ export default function HomeScreen({navigation}) {
       registration?.stop();
       if (poll) clearInterval(poll);
     };
-  }, [loadHistory]);
+  }, [loadHistory, openTappedMessage]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -167,11 +199,11 @@ export default function HomeScreen({navigation}) {
           onRefresh={SERVER_URL ? onRefresh : undefined}
           ListEmptyComponent={<Text style={styles.empty}>No messages yet.</Text>}
           renderItem={({ item }) => (
-            <View style={styles.card} onClick={() => navigation.navigate('Details', { message: item })}>
+            <Pressable style={styles.card} onPress={() => navigation.navigate('Details', { message: item })}>
               <Text style={styles.title}>{item.title}</Text>
               <Text>{item.body}</Text>
               <Text style={styles.time}>{convertToLocalTime(item.createdAt)}</Text>
-            </View>
+            </Pressable>
           )}
         />
       </View>

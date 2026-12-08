@@ -143,3 +143,21 @@ def test_aclose_closes_its_client(key):
     sender, _ = make_sender(key, ok)
     asyncio.run(sender.aclose())
     assert sender._client.is_closed
+
+
+def test_apns_payload_without_pictures_is_plain():
+    payload = apns_payload(NOTICE)
+    assert "mutable-content" not in payload["aps"]
+    assert "image_url" not in payload and "images" not in payload
+
+
+def test_apns_payload_with_pictures_asks_for_the_service_extension():
+    links = {
+        "banner": "http://100.108.33.91:8002/media/665f0c0e9b1e8a1d2c3b4a59/banner.jpg?sig=aa",
+        "detail": "http://100.108.33.91:8002/media/665f0c0e9b1e8a1d2c3b4a59/detail.jpg?sig=bb",
+    }
+    payload = apns_payload(PushNotice(NOTICE.message_id, "Hello", "World", links))
+    assert payload["aps"]["mutable-content"] == 1
+    assert payload["aps"]["alert"] == {"title": "Hello", "body": "World"}
+    assert payload["image_url"] == links["banner"] and payload["images"] == links
+    assert len(json.dumps(payload).encode()) < 4096  # APNs' payload limit

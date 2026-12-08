@@ -103,3 +103,27 @@ def unconfigured_client(test_settings, raw_db):
     """A server with neither FCM nor APNs set up."""
     with TestClient(create_app(test_settings, pusher=Pusher())) as c:
         yield c
+
+
+@pytest.fixture
+def anpr_root(tmp_path):
+    """A stand-in for /mnt/anpr/entry."""
+    root = tmp_path / "entry"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def picture_client(test_settings, raw_db, fcm, apns, anpr_root, tmp_path):
+    """A server set up to serve pictures from a fake ANPR folder."""
+    settings = test_settings.model_copy(
+        update={
+            "anpr_entry_root": anpr_root,
+            "media_dir": tmp_path / "media",
+            "public_base_url": "http://phone.test:8002",
+            "media_secret": "media-secret",
+            "anpr_wait_seconds": 0.3,
+        }
+    )
+    with TestClient(create_app(settings, pusher=Pusher(fcm=fcm, apns=apns))) as c:
+        yield c

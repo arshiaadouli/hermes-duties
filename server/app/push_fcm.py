@@ -1,6 +1,7 @@
 """Android pushes through Firebase Cloud Messaging (HTTP v1, via firebase-admin)."""
 
 import asyncio
+import json
 import logging
 import warnings
 from collections.abc import Sequence
@@ -30,6 +31,10 @@ def fcm_message(notice: PushNotice, token: str) -> messaging.Message:
 
 
 def _build_message(notice: PushNotice, token: str) -> messaging.Message:
+    # FCM data values must be strings, so the picture links travel as one JSON string.
+    data = {"message_id": notice.message_id}
+    if notice.images:
+        data["images"] = json.dumps(notice.images, separators=(",", ":"))
     return messaging.Message(
         token=token,
         notification=messaging.Notification(title=notice.title, body=notice.body),
@@ -38,9 +43,10 @@ def _build_message(notice: PushNotice, token: str) -> messaging.Message:
             notification=messaging.AndroidNotification(
                 channel_id=FCM_CHANNEL_ID,
                 tag=notice.message_id,  # a repeat replaces the banner instead of stacking
+                image=notice.image_url,  # Android downloads it itself; FCM allows up to 1 MB
             ),
         ),
-        data={"message_id": notice.message_id},
+        data=data,
     )
 
 

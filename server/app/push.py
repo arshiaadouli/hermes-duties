@@ -8,7 +8,7 @@ sender that fails only fails its own platform's targets.
 import asyncio
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, Protocol
 
@@ -35,6 +35,13 @@ class PushNotice:
     message_id: str
     title: str
     body: str
+    # Links to the message's pictures ("banner", "detail", "plate"); empty: no pictures.
+    images: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def image_url(self) -> str | None:
+        """The picture shown in the banner itself."""
+        return self.images.get("banner")
 
 
 class PushResult(StrEnum):
