@@ -23,6 +23,13 @@ export function startRegistration(deviceId, { onStatus, onRegistered }) {
       return;
     }
     const thisRun = ++run;
+    // A browser can't receive pushes and the server only knows android/ios,
+    // so skip registering and just load the list.
+    if (Platform.OS === 'web') {
+      onStatus('off');
+      onRegistered();
+      return;
+    }
     const push = await getPushRegistration();
     try {
       await registerDevice(deviceId, {

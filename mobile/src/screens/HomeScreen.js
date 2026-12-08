@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { AppState, Button, FlatList, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
@@ -8,6 +8,8 @@ import { SERVER_URL } from '../config';
 import { getDeviceId } from '../deviceId';
 import { setupNotifications } from '../notifications';
 import { startRegistration } from '../registration';
+import { getWebPermission, requestWebPermission, showWebNotification } from '../webNotifications';
+import {convertToLocalTime} from '../utils';
 
 const STATUS_TEXT = {
   starting: 'Starting…',
@@ -17,6 +19,9 @@ const STATUS_TEXT = {
   error: "Couldn't turn on notifications. Reopen the app to try again",
   offline: "Can't reach the server, retrying…",
   unconfigured: 'No server set',
+  'web-off': 'Notifications are off',
+  'web-blocked': 'Notifications are blocked. Allow them in the browser’s site settings',
+  'web-unsupported': 'This browser has no notifications',
 };
 
 const toItem = m => ({
@@ -37,12 +42,14 @@ function mergeMessages(current, incoming) {
   );
 }
 
-export default function HomeScreen() {
+export default function HomeScreen({navigation}) {
   const [deviceId, setDeviceId] = useState('');
   const [status, setStatus] = useState(SERVER_URL ? 'starting' : 'unconfigured');
   const [messages, setMessages] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const deviceIdRef = useRef('');
+  const seenRef = useRef(null); // ids already listed; null until the first load
+  const [webPermission, setWebPermission] = useState(getWebPermission());
 
   // Messages arrive as pushes; the list itself always comes from the server.
   const loadHistory = useCallback(async () => {
@@ -52,6 +59,18 @@ export default function HomeScreen() {
     }
     try {
       const list = await fetchMessages(id);
+      // Browser banner for messages that turned up since the last load (the
+      // first load only records what is already there).
+      if (Platform.OS === 'web') {
+        const seen = seenRef.current;
+        seenRef.current = new Set([...(seen ?? []), ...list.map(m => m.id)]);
+        if (seen) {
+          list
+            .filter(m => !seen.has(m.id))
+            .reverse()
+            .forEach(m => showWebNotification({ id: m.id, title: m.title || 'Message', body: m.body ?? '' }));
+        }
+      }
       setMessages(current => mergeMessages(current, list));
     } catch (e) {
       console.warn(e);
@@ -85,8 +104,13 @@ export default function HomeScreen() {
       }
     });
     // A push arrived while the app is open, or a banner was tapped.
-    const receivedSub = Notifications.addNotificationReceivedListener(() => loadHistory());
-    const responseSub = Notifications.addNotificationResponseReceivedListener(() => loadHistory());
+    // Browsers get no pushes; poll the list instead.
+    const noSub = { remove() {} };
+    const receivedSub =
+      Platform.OS === 'web' ? noSub : Notifications.addNotificationReceivedListener(() => loadHistory());
+    const responseSub =
+      Platform.OS === 'web' ? noSub : Notifications.addNotificationResponseReceivedListener(() => loadHistory());
+    const poll = Platform.OS === 'web' ? setInterval(() => loadHistory(), 5000) : null;
 
     return () => {
       unmounted = true;
@@ -94,6 +118,7 @@ export default function HomeScreen() {
       receivedSub.remove();
       responseSub.remove();
       registration?.stop();
+      if (poll) clearInterval(poll);
     };
   }, [loadHistory]);
 
@@ -103,15 +128,30 @@ export default function HomeScreen() {
     setRefreshing(false);
   }, [loadHistory]);
 
+  const onEnableWeb = useCallback(async () => {
+    setWebPermission(await requestWebPermission());
+  }, []);
+
+  let shownStatus = status;
+  if (Platform.OS === 'web' && SERVER_URL) {
+    shownStatus =
+      webPermission === 'granted' ? 'on' : webPermission === 'default' ? 'web-off' : `web-${webPermission}`;
+  }
+
   // The stack header already sits below the status bar, so no top inset here.
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
       <StatusBar style="dark" />
       <View style={styles.root}>
         <View style={styles.statusRow}>
-          <View style={[styles.dot, status === 'on' ? styles.dotOn : styles.dotOff]} />
-          <Text style={styles.heading}>{STATUS_TEXT[status]}</Text>
+          <View style={[styles.dot, shownStatus === 'on' ? styles.dotOn : styles.dotOff]} />
+          <Text style={styles.heading}>{STATUS_TEXT[shownStatus]}</Text>
         </View>
+        {Platform.OS === 'web' && webPermission === 'default' ? (
+          <View style={styles.enable}>
+            <Button title="Turn on notifications" onPress={onEnableWeb} />
+          </View>
+        ) : null}
         <Text style={styles.deviceId} selectable numberOfLines={1}>
           Device ID: {deviceId || 'loading…'}
         </Text>
@@ -127,10 +167,10 @@ export default function HomeScreen() {
           onRefresh={SERVER_URL ? onRefresh : undefined}
           ListEmptyComponent={<Text style={styles.empty}>No messages yet.</Text>}
           renderItem={({ item }) => (
-            <View style={styles.card}>
+            <View style={styles.card} onClick={() => navigation.navigate('Details', { message: item })}>
               <Text style={styles.title}>{item.title}</Text>
               <Text>{item.body}</Text>
-              <Text style={styles.time}>{new Date(item.createdAt).toLocaleString()}</Text>
+              <Text style={styles.time}>{convertToLocalTime(item.createdAt)}</Text>
             </View>
           )}
         />
@@ -147,6 +187,7 @@ const styles = StyleSheet.create({
   dotOn: { backgroundColor: '#22a559' },
   dotOff: { backgroundColor: '#d0a21a' },
   heading: { flexShrink: 1, fontSize: 20, fontWeight: '600' },
+  enable: { alignSelf: 'flex-start', marginBottom: 8 },
   deviceId: { fontSize: 12, color: '#666', marginBottom: 2 },
   server: { fontSize: 12, color: '#666', marginBottom: 16 },
   empty: { color: '#999', marginTop: 24, textAlign: 'center' },

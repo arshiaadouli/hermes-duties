@@ -13,7 +13,7 @@ export default function App() {
         <Stack.Screen
           name="Details"
           component={DetailsScreen}
-          options={({ route }) => ({ title: route.params.item.title })}
+          // options={({ route }) => ({ message: route.params.message })}
         />      
         </Stack.Navigator>
     </NavigationContainer>

@@ -3,6 +3,7 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Path, Query, Request, status
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
@@ -118,6 +119,13 @@ def create_app(settings: Settings | None = None, pusher: Pusher | None = None) -
 
     app = FastAPI(title="MessageListener", lifespan=lifespan)
     app.state.settings = settings
+    # The web build of the app runs in a browser, which needs CORS to call this server.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.include_router(router)
     return app
 
