@@ -32,7 +32,23 @@ class Settings(BaseSettings):
     apns_team_id: str | None = None
     apns_bundle_id: str | None = None
 
-    @field_validator("firebase_credentials", "apns_key_file", mode="before")
+    # Pictures in notifications. The caller of POST /messages gives the absolute path
+    # of an event picture under anpr_entry_root; the server copies resized versions
+    # into media_dir and serves them to the phones at public_base_url.
+    anpr_entry_root: Path = Path("/mnt/anpr/entry")
+    media_dir: Path = Path("media")
+    # How the PHONE reaches this server, e.g. http://100.108.33.91:8002. The server
+    # listens on 0.0.0.0, so it cannot work this out itself. Unset: no pictures.
+    public_base_url: str | None = None
+    # Signs the picture links. Falls back to api_key. Unset (and no api_key): no pictures.
+    media_secret: str | None = None
+    # Resized pictures older than this are deleted.
+    media_retention_days: int = 30
+    # How long a new event's files may take to finish appearing before the
+    # notification goes out without a picture.
+    anpr_wait_seconds: float = 5.0
+
+    @field_validator("firebase_credentials", "apns_key_file", "public_base_url", "media_secret", mode="before")
     @classmethod
     def _empty_means_unset(cls, value):
         """FIREBASE_CREDENTIALS= (empty) means not configured, not the current folder."""
@@ -40,10 +56,18 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("firebase_credentials", "apns_key_file", mode="after")
+    @field_validator("firebase_credentials", "apns_key_file", "media_dir", mode="after")
     @classmethod
     def _relative_to_server_dir(cls, path: Path | None) -> Path | None:
         """secrets/x.json means server/secrets/x.json, wherever the server is started from."""
         if path is None or path.is_absolute():
             return path
         return SERVER_DIR / path
+
+    @property
+    def signing_secret(self) -> str | None:
+        return self.media_secret or self.api_key
+
+    @property
+    def images_enabled(self) -> bool:
+        return bool(self.public_base_url and self.signing_secret)

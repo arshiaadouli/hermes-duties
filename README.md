@@ -56,6 +56,9 @@ Settings go in `server/.env` (see `server/.env.example`):
 | `APNS_KEY_ID` | That key's 10-character Key ID |
 | `APNS_TEAM_ID` | Your Apple Developer Team ID |
 | `APNS_BUNDLE_ID` | The app's bundle identifier: `com.fuelzone.messagelistener` |
+| `PUBLIC_BASE_URL` | How the phone reaches the server, e.g. `http://100.x.y.z:8002`. Needed for pictures ([Pictures](#pictures-in-notifications)) |
+| `MEDIA_SECRET` | Signs the picture links. Falls back to `API_KEY` |
+| `ANPR_ENTRY_ROOT`, `MEDIA_DIR`, `MEDIA_RETENTION_DAYS`, `ANPR_WAIT_SECONDS` | Where the ANPR event folders are (default `/mnt/anpr/entry`), where the resized copies go (`media`), how long they are kept (30 days), how long to wait for a new event's files (5 s) |
 
 - Relative paths are read from the `server/` folder. Keep the key files in `server/secrets/`, which is excluded from version control, and never put them in `mobile/`.
 - Each push service is optional. If one is missing or its key doesn't load, the server logs it once at startup, starts anyway, and skips that platform. [RUN_APP.md](RUN_APP.md) walks through getting both keys.
@@ -76,8 +79,9 @@ To restart it on Windows, run `.\run.ps1` from `server/` (or `run.cmd` from cmd 
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| `POST` | `/messages` | Body `{"title": "...", "body": "...", "device_id": "..."}`. Saves the message and pushes it. Leave out `device_id` to send to every device. Returns the message plus `delivered`: how many devices FCM or APNs accepted the push for. |
-| `GET`  | `/messages?device_id=…&limit=…` | Message history, newest first: messages to everyone plus messages to that device. `limit` 1–200, default 50. Without `device_id`, only messages to everyone. |
+| `POST` | `/messages` | Body `{"title": "...", "body": "...", "device_id": "...", "image_path": "..."}`. Saves the message and pushes it. Leave out `device_id` to send to every device. `image_path` is optional, see [Pictures](#pictures-in-notifications). Returns the message plus `delivered`: how many devices FCM or APNs accepted the push for. |
+| `GET`  | `/messages?device_id=…&limit=…` | Message history, newest first: messages to everyone plus messages to that device. `limit` 1–200, default 50. Without `device_id`, only messages to everyone. A message with pictures has an `images` object of links. |
+| `GET`  | `/media/{message_id}/{banner\|detail\|plate}.jpg?sig=…` | One resized picture. The `sig` in the link is the only access check; links never expire and the picture never changes, so it is sent with `Cache-Control: immutable`. |
 | `PUT`  | `/devices/{device_id}` | The app's registration. Body `{"platform": "android" \| "ios", "push_token": "...", "apns_environment": "development" \| "production" \| null}`. `push_token: null` clears the stored token; leaving it out keeps it. No API key needed. |
 | `GET`  | `/devices` | Registered devices with `platform`, `can_push`, and first/last-seen times. Tokens are never returned. |
 | `GET`  | `/health` | Checks the database, and shows which push services are set up: `{"status": "ok", "fcm": true, "apns": false}`. |
@@ -94,6 +98,23 @@ pytest
 ```
 
 The tests use a temporary `<DB_NAME>_test` database on the same MongoDB server and drop it when they finish. They never contact Google or Apple.
+
+### Pictures in notifications
+
+Pass the absolute path of an ANPR event picture, or of the event folder, as `image_path`:
+
+```bash
+python send.py "Entry" "1RS3CO" --image "/mnt/anpr/entry/2026-12-08/15-16-47@510/1RS3CO.jpg"
+```
+
+The server finds the event's other files from that path (`<plate>.jpg`, `<plate>.vehicleBody.jpg`, `<plate>.plate.jpg`), waits up to `ANPR_WAIT_SECONDS` for any that are still being written, and saves resized copies in `MEDIA_DIR`: `banner` (the vehicle crop, at most 800 px), `detail` (the full frame, at most 1600 px) and `plate` (the plate crop). It never writes under `ANPR_ENTRY_ROOT`, and a path outside it is refused with HTTP 422.
+
+- The push carries links, not file paths. Android shows `banner` in the notification itself (FCM allows up to 1 MB, the resized copy is far below that). All links are in the push data and in `images` of `GET /messages`; the app's details screen loads `detail` and `plate` and keeps them in its image cache.
+- If the files never turn up or can't be read, the message still goes out as text only and the server logs why.
+- The server must be reachable by the phone at `PUBLIC_BASE_URL` when the push arrives. Off the LAN or Tailscale, the banner has no picture and the app falls back to text.
+- iPhones get the text banner and the picture inside the app. The push already asks for a picture (`mutable-content`, `image_url`), but showing it in the banner also needs a Notification Service Extension in the iOS build, which isn't set up yet.
+- Plate and vehicle photos appear on the lock screen like any banner text. On Android, hide sensitive notification content in the system settings if that matters.
+- Copies older than `MEDIA_RETENTION_DAYS` are deleted at startup and once a day. After that the message stays, without its pictures.
 
 ## 2. Send a message
 

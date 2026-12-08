@@ -5,3 +5,4 @@ pydantic-settings>=2.16
 firebase-admin>=7.8
 httpx2[http2]>=2.18
 pyjwt[crypto]>=2.15
+Pillow>=11

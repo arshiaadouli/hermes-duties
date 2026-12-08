@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 # Push credentials (Firebase service-account key, Apple .p8 key)
 secrets/
+media/

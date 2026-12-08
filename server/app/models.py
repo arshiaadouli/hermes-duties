@@ -15,6 +15,21 @@ class MessageIn(BaseModel):
         default=None,
         description="Send to one device (the id shown in the app). Leave out to send to every device.",
     )
+    image_path: str | None = Field(
+        default=None,
+        max_length=1000,
+        description="Absolute path of an ANPR event picture (or of the event folder) under the "
+        "server's entry folder, e.g. /mnt/anpr/entry/2026-12-08/15-16-47@510/1RS3CO.jpg. "
+        "The phones get resized copies by link, never this path.",
+    )
+
+
+class ImageUrls(BaseModel):
+    """Signed links to a message's pictures. Each link never changes, so phones can cache it."""
+
+    banner: str = Field(description="Small vehicle picture, the one shown in the notification.")
+    detail: str = Field(description="The full frame, resized, for the details screen.")
+    plate: str | None = Field(default=None, description="The plate crop. Missing when the plate was not read.")
 
 
 class Message(BaseModel):
@@ -23,15 +38,17 @@ class Message(BaseModel):
     body: str
     device_id: str | None
     created_at: datetime
+    images: ImageUrls | None = None
 
     @classmethod
-    def from_doc(cls, doc: dict[str, Any]) -> "Message":
+    def from_doc(cls, doc: dict[str, Any], images: dict[str, str] | None = None) -> "Message":
         return cls(
             id=str(doc["_id"]),
             title=doc["title"],
             body=doc["body"],
             device_id=doc.get("device_id"),
             created_at=doc["created_at"],
+            images=ImageUrls(**images) if images else None,
         )
 
 

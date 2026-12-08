@@ -31,6 +31,26 @@ def test_fcm_message_fields():
     assert m.data == {"message_id": MESSAGE_ID}
 
 
+def test_fcm_message_without_pictures_has_no_image():
+    m = fcm_message(NOTICE, "tok")
+    assert m.android.notification.image is None
+    assert "images" not in m.data
+
+
+def test_fcm_message_carries_the_banner_picture_and_all_links():
+    links = {
+        "banner": "http://100.108.33.91:8002/media/665f0c0e9b1e8a1d2c3b4a59/banner.jpg?sig=aa",
+        "detail": "http://100.108.33.91:8002/media/665f0c0e9b1e8a1d2c3b4a59/detail.jpg?sig=bb",
+        "plate": "http://100.108.33.91:8002/media/665f0c0e9b1e8a1d2c3b4a59/plate.jpg?sig=cc",
+    }
+    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", links), "tok")
+    assert m.android.notification.image == links["banner"]
+    assert m.data["message_id"] == MESSAGE_ID
+    assert json.loads(m.data["images"]) == links
+    assert all(isinstance(v, str) for v in m.data.values())  # FCM data values must be strings
+    assert sum(len(k) + len(v) for k, v in m.data.items()) < 1000  # far below FCM's 4096-byte limit
+
+
 def test_fcm_message_does_not_leak_the_token_deprecation_warning():
     # expo-notifications gives an FCM registration token, not an installation ID (fid),
     # so `token` is the right field even though firebase-admin marks it deprecated.
