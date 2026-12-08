@@ -1,0 +1,30 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+secrets/
+*.p8
+*.p12
+*.pem
+*.key
+*.jks
+*service-account*.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "753551702632",
+    "project_id": "notification-project-d3f12",
+    "storage_bucket": "notification-project-d3f12.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:753551702632:android:edc4119983d2c265c419dd",
+        "android_client_info": {
+          "package_name": "com.fuelzone.messagelistener"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCz72lNaZUnz0uk5EzlvHJe68yehD8-8-M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:753551702632:android:c3ed4618fb7ea7cac419dd",
+        "android_client_info": {
+          "package_name": "com.fuelzone.notification"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCz72lNaZUnz0uk5EzlvHJe68yehD8-8-M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
