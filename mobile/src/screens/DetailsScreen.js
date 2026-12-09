@@ -1,5 +1,5 @@
 import { ScrollView, Text, StyleSheet } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image } from 'expo-image';
 import { convertToLocalTime } from '../utils';
 
@@ -12,10 +12,6 @@ export default function DetailsScreen({ route }) {
   const images = message.images;
   // The link that failed to load (offline, or the server deleted old pictures).
   const [failedUrl, setFailedUrl] = useState(null);
-
-  useEffect(() => {
-    console.log('DetailsScreen mounted with message:', message);
-  }, [message]);
 
   const detailFailed = images?.detail && failedUrl === images.detail;
 

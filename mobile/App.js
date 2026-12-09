@@ -10,12 +10,8 @@ export default function App() {
     <NavigationContainer>
       <Stack.Navigator initialRouteName="Home">
         <Stack.Screen name="Home" component={HomeScreen} options={{ title: 'Welcome' }} />
-        <Stack.Screen
-          name="Details"
-          component={DetailsScreen}
-          // options={({ route }) => ({ message: route.params.message })}
-        />      
-        </Stack.Navigator>
+        <Stack.Screen name="Details" component={DetailsScreen} />
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }

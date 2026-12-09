@@ -36,6 +36,23 @@ def test_broadcast_pushes_to_every_device_with_a_token(client, fcm, apns):
     assert [(t.device_id, t.token, t.apns_environment) for t in apns_targets] == [(B, "tb", "development")]
 
 
+def test_actionable_flag_reaches_the_push_of_both_platforms(client, fcm, apns):
+    register(client, A, push_token="ta")
+    register(client, B, platform="ios", push_token="tb")
+
+    sent = client.post("/messages", json={"title": "Hello", "body": "World", "actionable": True}).json()
+
+    assert sent["delivered"] == 2
+    assert fcm.calls[0][0].actionable and apns.calls[0][0].actionable
+    assert (fcm.calls[0][0].title, fcm.calls[0][0].body) == ("Hello", "World")
+
+
+def test_a_plain_message_is_not_actionable(client, fcm):
+    register(client, A, push_token="ta")
+    send(client, "Hello", "World")
+    assert not fcm.calls[0][0].actionable
+
+
 def test_targeted_send_pushes_only_to_that_device(client, fcm, apns):
     register(client, A, push_token="ta")
     register(client, B, push_token="tb")
@@ -100,6 +117,17 @@ def test_long_body_is_shortened_in_push_but_not_in_history(client, fcm):
     pushed = fcm.calls[0][0].body
     assert len(pushed.encode("utf-8")) <= 1000 and pushed.endswith("…")
     assert client.get("/messages").json()[0]["body"] == "é" * 4000
+
+
+def test_short_body_is_the_banner_text_and_the_list_preview(client, fcm):
+    register(client, A, push_token="t")
+
+    sent = client.post("/messages", json={"title": "Hello", "body": "x" * 200, "short_body": "Short"}).json()
+    assert (fcm.calls[0][0].body, sent["short_body"], sent["body"]) == ("Short", "Short", "x" * 200)
+
+    # Without one, the banner gets the whole body and the list its first 50 characters.
+    sent = send(client, body="y" * 200).json()
+    assert (fcm.calls[1][0].body, sent["short_body"]) == ("y" * 200, "y" * 50)
 
 
 def test_health_reports_push_services(client):

@@ -10,7 +10,7 @@ import firebase_admin
 from firebase_admin import exceptions, messaging
 
 from app import push_fcm
-from app.push import PushNotice, PushResult, PushTarget
+from app.push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
 from app.push_fcm import FcmSender, fcm_message, fcm_result
 
 MESSAGE_ID = "665f0c0e9b1e8a1d2c3b4a59"
@@ -49,6 +49,37 @@ def test_fcm_message_carries_the_banner_picture_and_all_links():
     assert json.loads(m.data["images"]) == links
     assert all(isinstance(v, str) for v in m.data.values())  # FCM data values must be strings
     assert sum(len(k) + len(v) for k, v in m.data.items()) < 1000  # far below FCM's 4096-byte limit
+
+
+def test_actionable_fcm_message_is_data_only_with_the_same_title_and_text():
+    # Buttons can only be added by the app (expo-notifications), which builds the banner
+    # from a data-only message; an FCM `notification` block would be drawn without them.
+    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", actionable=True), "tok")
+    assert m.token == "tok"
+    assert m.notification is None
+    assert m.android.priority == "high"
+    assert m.data == {
+        "message_id": MESSAGE_ID,
+        "title": "Hi",
+        "message": "There",
+        "categoryId": ACTION_CATEGORY,
+        "channelId": "messages",
+        "tag": MESSAGE_ID,
+    }
+    assert all(isinstance(v, str) for v in m.data.values())
+
+
+def test_actionable_fcm_message_still_carries_the_picture_links():
+    links = {"banner": "http://h/media/x/banner.jpg?sig=aa"}
+    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", links, actionable=True), "tok")
+    assert json.loads(m.data["images"]) == links
+    assert m.android.notification is None  # data-only: FCM can't show the picture
+
+
+def test_plain_fcm_message_has_no_buttons():
+    m = fcm_message(NOTICE, "tok")
+    assert "categoryId" not in m.data
+    assert m.notification is not None
 
 
 def test_fcm_message_does_not_leak_the_token_deprecation_warning():

@@ -9,7 +9,7 @@ import { Platform } from 'react-native';
 // same computer: the app then uses that computer's address, port SERVER_PORT.
 // Standalone builds (EAS Build) have no such computer, so set it before
 // building one.
-const SERVER_URL_SETTING = '';
+const SERVER_URL_SETTING = 'http://192.168.15.154:8002';
 
 // 8002 because ports 8000 and 8001 are taken on the development computer.
 const SERVER_PORT = 8002;

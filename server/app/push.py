@@ -21,6 +21,11 @@ ApnsEnvironment = Literal["development", "production"]
 BANNER_BODY_MAX_BYTES = 1000
 ELLIPSIS = "…"
 
+# The second type of notification has Accept and Decline buttons. The push only names the
+# buttons' category; the app registers the buttons under the same id (ACTION_CATEGORY in
+# mobile/src/notifications.js), so change both together. No ":" or "-" in it.
+ACTION_CATEGORY = "accept_decline"
+
 
 @dataclass(frozen=True)
 class PushTarget:
@@ -37,6 +42,8 @@ class PushNotice:
     body: str
     # Links to the message's pictures ("banner", "detail", "plate"); empty: no pictures.
     images: dict[str, str] = field(default_factory=dict)
+    # True: the banner gets Accept and Decline buttons (the second type of notification).
+    actionable: bool = False
 
     @property
     def image_url(self) -> str | None:
@@ -61,12 +68,11 @@ class PushSender(Protocol):
 
 def shorten_for_banner(text: str, max_bytes: int = BANNER_BODY_MAX_BYTES) -> str:
     """Cut text to at most max_bytes of UTF-8, ending with "…" if it was cut."""
-    if len(text.encode("utf-8")) <= max_bytes:
+    raw = text.encode()
+    if len(raw) <= max_bytes:
         return text
-    budget = max_bytes - len(ELLIPSIS.encode("utf-8"))
     # Dropping a partial trailing character keeps the result valid text.
-    kept = text.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
-    return kept + ELLIPSIS
+    return raw[: max_bytes - len(ELLIPSIS.encode())].decode(errors="ignore") + ELLIPSIS
 
 
 class Pusher:
@@ -84,31 +90,20 @@ class Pusher:
     async def send(self, notice: PushNotice, targets: Sequence[PushTarget]) -> list[PushResult]:
         """Push to every target. Results come back in the same order as targets."""
         results = [PushResult.SKIPPED] * len(targets)
-        positions: dict[Platform, list[int]] = {}
-        for i, target in enumerate(targets):
-            if self._senders.get(target.platform) is not None:
-                positions.setdefault(target.platform, []).append(i)
 
-        platforms = list(positions)
-        outcomes = await asyncio.gather(
-            *(
-                self._senders[p].send(notice, [targets[i] for i in positions[p]])
-                for p in platforms
-            ),
-            return_exceptions=True,
-        )
-        for platform, outcome in zip(platforms, outcomes):
-            indexes = positions[platform]
-            if isinstance(outcome, BaseException):
-                logger.error(
-                    "Push to %d %s device(s) failed",
-                    len(indexes),
-                    platform,
-                    exc_info=outcome,
-                )
+        async def send_platform(platform: Platform, sender: PushSender) -> None:
+            indexes = [i for i, target in enumerate(targets) if target.platform == platform]
+            if not indexes:
+                return
+            try:
+                outcome = await sender.send(notice, [targets[i] for i in indexes])
+            except Exception:
+                logger.exception("Push to %d %s device(s) failed", len(indexes), platform)
                 outcome = [PushResult.FAILED] * len(indexes)
             for i, result in zip(indexes, outcome):
                 results[i] = result
+
+        await asyncio.gather(*(send_platform(p, s) for p, s in self._senders.items() if s is not None))
         return results
 
     async def aclose(self) -> None:

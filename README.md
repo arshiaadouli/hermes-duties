@@ -79,7 +79,7 @@ To restart it on Windows, run `.\run.ps1` from `server/` (or `run.cmd` from cmd 
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| `POST` | `/messages` | Body `{"title": "...", "body": "...", "device_id": "...", "image_path": "..."}`. Saves the message and pushes it. Leave out `device_id` to send to every device. `image_path` is optional, see [Pictures](#pictures-in-notifications). Returns the message plus `delivered`: how many devices FCM or APNs accepted the push for. |
+| `POST` | `/messages` | Body `{"title": "...", "body": "...", "device_id": "...", "image_path": "...", "actionable": false}`. Saves the message and pushes it. Leave out `device_id` to send to every device. `image_path` is optional, see [Pictures](#pictures-in-notifications). `actionable: true` adds Accept and Decline buttons, see [Accept / Decline notifications](#accept--decline-notifications). Returns the message plus `delivered`: how many devices FCM or APNs accepted the push for. |
 | `GET`  | `/messages?device_id=…&limit=…` | Message history, newest first: messages to everyone plus messages to that device. `limit` 1–200, default 50. Without `device_id`, only messages to everyone. A message with pictures has an `images` object of links. |
 | `GET`  | `/media/{message_id}/{banner\|detail\|plate}.jpg?sig=…` | One resized picture. The `sig` in the link is the only access check; links never expire and the picture never changes, so it is sent with `Cache-Control: immutable`. |
 | `PUT`  | `/devices/{device_id}` | The app's registration. Body `{"platform": "android" \| "ios", "push_token": "...", "apns_environment": "development" \| "production" \| null}`. `push_token: null` clears the stored token; leaving it out keeps it. No API key needed. |
@@ -115,6 +115,15 @@ The server finds the event's other files from that path (`<plate>.jpg`, `<plate>
 - iPhones get the text banner and the picture inside the app. The push already asks for a picture (`mutable-content`, `image_url`), but showing it in the banner also needs a Notification Service Extension in the iOS build, which isn't set up yet.
 - Plate and vehicle photos appear on the lock screen like any banner text. On Android, hide sensitive notification content in the system settings if that matters.
 - Copies older than `MEDIA_RETENTION_DAYS` are deleted at startup and once a day. After that the message stays, without its pictures.
+
+### Accept / Decline notifications
+
+`"actionable": true` (or `python send.py "Title" "Text" --actions`) sends a second type of notification: the same title and text, plus **Accept** and **Decline** buttons. Pressing one opens the app and, for now, only logs `accept` or `decline` in the app's console (`handleActionResponse` in `mobile/src/notifications.js` is where the real work goes).
+
+- The buttons are registered by the app under the category id `accept_decline` (`ACTION_CATEGORY` in `server/app/push.py` and `mobile/src/notifications.js`); the push only names the category. A phone that hasn't started the new build yet shows the banner without buttons.
+- **Android:** FCM's own banner can't have buttons, so this push is data-only and the app builds the banner (expo-notifications does that when the app is closed or in the background; the app does it itself when it is open). The price: no picture in the banner. The picture is still in the app's list and details screen.
+- **iPhone:** the normal alert with the category added; touch and hold the banner to see the buttons.
+- The web build shows these as plain browser notifications, without buttons.
 
 ## 2. Send a message
 
@@ -171,7 +180,7 @@ The app ID is `com.fuelzone.messagelistener` on both platforms. The Firebase And
 |------|--------------|
 | `mobile/App.js` | The screen: notification status, device ID, message list (pull down to refresh) |
 | `mobile/src/registration.js` | Keeps the phone registered with the server; retries while it's unreachable |
-| `mobile/src/notifications.js` | Permission, Android channel, the phone's push token, banners while the app is open |
+| `mobile/src/notifications.js` | Permission, Android channel, the Accept / Decline buttons, the phone's push token, banners while the app is open |
 | `mobile/src/api.js` | `GET /messages` and `PUT /devices/{id}` |
 | `mobile/src/deviceId.js` | Random device ID, kept in AsyncStorage |
 | `mobile/src/config.js` | Server address |

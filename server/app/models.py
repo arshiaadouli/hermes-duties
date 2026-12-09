@@ -11,9 +11,20 @@ DeviceId = Annotated[str, Field(pattern=DEVICE_ID_PATTERN)]
 class MessageIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=4000)
+    short_body: str | None = Field(
+        default=None,
+        max_length=1000,
+        description="Optional short version of the body, for the banner and the app's list. "
+        "If left out, the banner shows the first 1000 bytes of body and the list its first 50 characters.",
+    )
     device_id: DeviceId | None = Field(
         default=None,
         description="Send to one device (the id shown in the app). Leave out to send to every device.",
+    )
+    actionable: bool = Field(
+        default=False,
+        description="true: the banner has Accept and Decline buttons, with the same title and text. "
+        "On Android that banner has no picture.",
     )
     image_path: str | None = Field(
         default=None,
@@ -36,6 +47,7 @@ class Message(BaseModel):
     id: str
     title: str
     body: str
+    short_body: str | None
     device_id: str | None
     created_at: datetime
     images: ImageUrls | None = None
@@ -46,6 +58,7 @@ class Message(BaseModel):
             id=str(doc["_id"]),
             title=doc["title"],
             body=doc["body"],
+            short_body=doc.get("short_body"),
             device_id=doc.get("device_id"),
             created_at=doc["created_at"],
             images=ImageUrls(**images) if images else None,

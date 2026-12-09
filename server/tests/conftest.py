@@ -52,6 +52,9 @@ def test_settings() -> Settings:
             "apns_key_id": None,
             "apns_team_id": None,
             "apns_bundle_id": None,
+            # The same for pictures; picture_client turns them on.
+            "public_base_url": None,
+            "media_secret": None,
         }
     )
 

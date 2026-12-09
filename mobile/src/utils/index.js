@@ -1,6 +1,1 @@
-const convertToLocalTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString();
-};
-
-
-export { convertToLocalTime };
+export const convertToLocalTime = timestamp => new Date(timestamp).toLocaleString();
