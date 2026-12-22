@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import httpx2
 import jwt
 
-from .push import PushNotice, PushResult, PushTarget
+from .push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,9 @@ def apns_payload(notice: PushNotice) -> dict:
         "aps": {"alert": {"title": notice.title, "body": notice.body}, "sound": "default"},
         "message_id": notice.message_id,
     }
+    if notice.actionable:
+        # The app registered Accept and Decline buttons under this category id.
+        payload["aps"]["category"] = ACTION_CATEGORY
     if notice.images:
         # iOS only shows a banner picture through a Notification Service Extension in
         # the app, which downloads `image_url` when mutable-content is set. Without that
@@ -93,11 +96,8 @@ class ApnsSender:
 
         if response.status_code == 200:
             return PushResult.ACCEPTED
-        reason = _reason(response)
-        logger.warning("APNs push to device %s: HTTP %s %s", target.device_id, response.status_code, reason)
-        if response.status_code == 410:
-            return PushResult.TOKEN_DEAD
-        return PushResult.FAILED
+        logger.warning("APNs push to device %s: HTTP %s %s", target.device_id, response.status_code, _reason(response))
+        return PushResult.TOKEN_DEAD if response.status_code == 410 else PushResult.FAILED
 
     async def aclose(self) -> None:
         await self._client.aclose()

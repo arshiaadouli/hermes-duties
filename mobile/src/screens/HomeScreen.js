@@ -6,11 +6,11 @@ import * as Notifications from 'expo-notifications';
 import { fetchMessages } from '../api';
 import { SERVER_URL } from '../config';
 import { getDeviceId } from '../deviceId';
-import { setupNotifications } from '../notifications';
+import { handleActionResponse, setupNotifications, showActionBannerWhileOpen } from '../notifications';
 import { startRegistration } from '../registration';
 import { getWebPermission, requestWebPermission, showWebNotification } from '../webNotifications';
 import {convertToLocalTime} from '../utils';
-
+import { Image } from 'expo-image';
 const STATUS_TEXT = {
   starting: 'Starting…',
   on: 'Notifications on',
@@ -28,6 +28,7 @@ const toItem = m => ({
   id: m.id,
   title: m.title || 'Message',
   body: m.body ?? '',
+  short_body: m.short_body ?? null,
   createdAt: Date.parse(m.created_at),
   // Links to the event's pictures ({ banner, detail, plate }); null for a text-only message.
   images: m.images ?? null,
@@ -47,6 +48,28 @@ function mergeMessages(current, incoming) {
   }
   return [...byId.values()].sort(
     (a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1),
+  );
+}
+
+// The picture on a message card: the small banner copy (the Details screen loads the
+// large one), cached on disk like there. A picture that fails to load (offline, or the
+// server deleted it) is left out rather than shown as a broken box.
+function CardPicture({ images }) {
+  const uri = images?.banner ?? images?.detail;
+  const [failed, setFailed] = useState(false);
+  if (!uri || failed) {
+    return null;
+  }
+  return (
+    <Image
+      source={{ uri }}
+      style={styles.photo}
+      contentFit="cover"
+      cachePolicy="disk"
+      transition={200}
+      accessibilityLabel="Camera picture of the event"
+      onError={() => setFailed(true)}
+    />
   );
 }
 
@@ -77,7 +100,7 @@ export default function HomeScreen({navigation}) {
           list
             .filter(m => !seen.has(m.id))
             .reverse()
-            .forEach(m => showWebNotification({ id: m.id, title: m.title || 'Message', body: m.body ?? '' }));
+            .forEach(m => showWebNotification(toItem(m)));
         }
       }
       setMessages(current => mergeMessages(current, list));
@@ -89,10 +112,14 @@ export default function HomeScreen({navigation}) {
   }, []);
 
   // A banner was tapped: show the message it was about, with its pictures.
+  // A press on one of its buttons (Accept / Decline) is handled instead, and opens nothing.
   const openTappedMessage = useCallback(
     async response => {
       const messageId = tappedMessageId(response);
       Notifications.clearLastNotificationResponse(); // so this tap is not handled twice
+      if (handleActionResponse(response)) {
+        return;
+      }
       const list = await loadHistory();
       const message = messageId && list?.find(m => m.id === messageId);
       if (message) {
@@ -137,20 +164,24 @@ export default function HomeScreen({navigation}) {
     });
     // A push arrived while the app is open, or a banner was tapped.
     // Browsers get no pushes; poll the list instead.
-    const noSub = { remove() {} };
-    const receivedSub =
-      Platform.OS === 'web' ? noSub : Notifications.addNotificationReceivedListener(() => loadHistory());
-    const responseSub =
-      Platform.OS === 'web' ? noSub : Notifications.addNotificationResponseReceivedListener(openTappedMessage);
-    const poll = Platform.OS === 'web' ? setInterval(() => loadHistory(), 5000) : null;
+    const isWeb = Platform.OS === 'web';
+    const pushSubs = isWeb
+      ? []
+      : [
+          Notifications.addNotificationReceivedListener(notification => {
+            loadHistory();
+            showActionBannerWhileOpen(notification).catch(console.warn);
+          }),
+          Notifications.addNotificationResponseReceivedListener(openTappedMessage),
+        ];
+    const poll = isWeb ? setInterval(loadHistory, 5000) : null;
 
     return () => {
       unmounted = true;
       appStateSub.remove();
-      receivedSub.remove();
-      responseSub.remove();
+      pushSubs.forEach(sub => sub.remove());
       registration?.stop();
-      if (poll) clearInterval(poll);
+      clearInterval(poll); // does nothing when there is no poll
     };
   }, [loadHistory, openTappedMessage]);
 
@@ -201,8 +232,15 @@ export default function HomeScreen({navigation}) {
           renderItem={({ item }) => (
             <Pressable style={styles.card} onPress={() => navigation.navigate('Details', { message: item })}>
               <Text style={styles.title}>{item.title}</Text>
-              <Text>{item.body}</Text>
+              {item.short_body ? (
+                <Text>
+                  {item.short_body}... <Text style={styles.viewMore}>View More</Text>
+                </Text>
+              ) : (
+                <Text>{item.body}</Text>
+              )}
               <Text style={styles.time}>{convertToLocalTime(item.createdAt)}</Text>
+              <CardPicture images={item.images} />
             </Pressable>
           )}
         />
@@ -226,4 +264,6 @@ const styles = StyleSheet.create({
   card: { padding: 12, borderRadius: 10, backgroundColor: '#f2f4f7', marginBottom: 10 },
   title: { fontWeight: '600', marginBottom: 4 },
   time: { fontSize: 11, color: '#888', marginTop: 6 },
+  photo: { width: '100%', aspectRatio: 16 / 9, marginTop: 10, borderRadius: 8, backgroundColor: '#e3e6ea' },
+  viewMore: { color: '#007aff' },
 });

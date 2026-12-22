@@ -11,7 +11,7 @@ import firebase_admin
 from firebase_admin import credentials, messaging
 from google.auth.transport.requests import Request as GoogleAuthRequest
 
-from .push import PushNotice, PushResult, PushTarget
+from .push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
 
 logger = logging.getLogger(__name__)
 
@@ -22,32 +22,41 @@ FCM_BATCH_SIZE = 500
 
 
 def fcm_message(notice: PushNotice, token: str) -> messaging.Message:
+    # FCM data values must be strings, so the picture links travel as one JSON string.
+    data = {"message_id": notice.message_id}
+    if notice.images:
+        data["images"] = json.dumps(notice.images, separators=(",", ":"))
+    banner = android_banner = None
+    if notice.actionable:
+        # A banner that FCM's `notification` block draws can't have buttons, so this one
+        # is data-only and the app's expo-notifications builds the banner itself from
+        # these keys: title, message (the text), categoryId (which buttons), channelId, tag.
+        # The cost: no picture in the banner, since FCM only sends `image` with `notification`.
+        data.update(
+            title=notice.title,
+            message=notice.body,
+            categoryId=ACTION_CATEGORY,
+            channelId=FCM_CHANNEL_ID,
+            tag=notice.message_id,  # a repeat replaces the banner instead of stacking
+        )
+    else:
+        banner = messaging.Notification(title=notice.title, body=notice.body)
+        android_banner = messaging.AndroidNotification(
+            channel_id=FCM_CHANNEL_ID,
+            tag=notice.message_id,  # a repeat replaces the banner instead of stacking
+            image=notice.image_url,  # Android downloads it itself; FCM allows up to 1 MB
+        )
     # firebase-admin marks Message.token deprecated in favour of `fid` (Firebase
     # installation IDs). The app's token comes from expo-notifications, which gives an
     # FCM registration token, so `token` is the field that matches; FCM accepts it.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Message.token is deprecated", category=DeprecationWarning)
-        return _build_message(notice, token)
-
-
-def _build_message(notice: PushNotice, token: str) -> messaging.Message:
-    # FCM data values must be strings, so the picture links travel as one JSON string.
-    data = {"message_id": notice.message_id}
-    if notice.images:
-        data["images"] = json.dumps(notice.images, separators=(",", ":"))
-    return messaging.Message(
-        token=token,
-        notification=messaging.Notification(title=notice.title, body=notice.body),
-        android=messaging.AndroidConfig(
-            priority="high",
-            notification=messaging.AndroidNotification(
-                channel_id=FCM_CHANNEL_ID,
-                tag=notice.message_id,  # a repeat replaces the banner instead of stacking
-                image=notice.image_url,  # Android downloads it itself; FCM allows up to 1 MB
-            ),
-        ),
-        data=data,
-    )
+        return messaging.Message(
+            token=token,
+            notification=banner,
+            android=messaging.AndroidConfig(priority="high", notification=android_banner),
+            data=data,
+        )
 
 
 def fcm_result(response) -> PushResult:

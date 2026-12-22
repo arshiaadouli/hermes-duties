@@ -56,25 +56,24 @@ export function startRegistration(deviceId, { onStatus, onRegistered }) {
     onRegistered();
   };
 
+  const registerNow = () => {
+    attempt = 0;
+    register().catch(console.warn);
+  };
+
   // Register first: nothing below may stop the app from registering and
   // loading its list.
-  register().catch(console.warn);
+  registerNow();
 
   let tokenSub = { remove() {} };
   try {
-    tokenSub = addPushTokenChangeListener(() => {
-      attempt = 0;
-      register().catch(console.warn);
-    });
+    tokenSub = addPushTokenChangeListener(registerNow);
   } catch (e) {
     console.warn('Not watching for push token changes', e);
   }
 
   return {
-    refresh() {
-      attempt = 0;
-      register().catch(console.warn);
-    },
+    refresh: registerNow,
     stop() {
       stopped = true;
       clearTimeout(retryTimer);

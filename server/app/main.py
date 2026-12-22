@@ -77,14 +77,27 @@ async def send_message(msg: MessageIn, db: Db, pusher: PusherDep, settings: Sett
         except images.ImageError as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
 
-    doc = {"title": msg.title, "body": msg.body, "device_id": msg.device_id, "created_at": utcnow()}
+    doc = {
+        "title": msg.title,
+        "body": msg.body,
+        # The app's list shows this as the preview; 50 characters of body when the caller gave none.
+        "short_body": msg.short_body or msg.body[:50],
+        "device_id": msg.device_id,
+        "created_at": utcnow(),
+    }
     await db.messages.insert_one(doc)  # adds doc["_id"]
     kinds = await _ingest_images(db, settings, doc["_id"], event) if event else None
     picture_urls = images.urls_for(settings, str(doc["_id"]), kinds)
     message = Message.from_doc(doc, picture_urls)
 
     targets = await push_targets(db, msg.device_id)
-    notice = PushNotice(message.id, message.title, shorten_for_banner(message.body), picture_urls or {})
+    notice = PushNotice(
+        message.id,
+        message.title,
+        shorten_for_banner(msg.short_body or msg.body),
+        images=picture_urls or {},
+        actionable=msg.actionable,
+    )
     results = await pusher.send(notice, targets)
     for target, result in zip(targets, results):
         if result == PushResult.TOKEN_DEAD:

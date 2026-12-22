@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from app import push_apns
-from app.push import PushNotice, PushResult, PushTarget
+from app.push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
 from app.push_apns import TOKEN_LIFETIME_SECONDS, ApnsSender, apns_payload
 
 NOTICE = PushNotice("665f0c0e9b1e8a1d2c3b4a59", "Hello", "World")
@@ -149,6 +149,16 @@ def test_apns_payload_without_pictures_is_plain():
     payload = apns_payload(NOTICE)
     assert "mutable-content" not in payload["aps"]
     assert "image_url" not in payload and "images" not in payload
+
+
+def test_actionable_apns_payload_names_the_button_category():
+    payload = apns_payload(PushNotice(NOTICE.message_id, "Hello", "World", actionable=True))
+    assert payload["aps"]["alert"] == {"title": "Hello", "body": "World"}  # same title and text
+    assert payload["aps"]["category"] == ACTION_CATEGORY
+
+
+def test_plain_apns_payload_has_no_category():
+    assert "category" not in apns_payload(NOTICE)["aps"]
 
 
 def test_apns_payload_with_pictures_asks_for_the_service_extension():

@@ -5,6 +5,7 @@ Usage:
   python send.py "Title" "Message body" <device-id>  -> one device (the app shows its id)
   python send.py "Title" "Message body" --image /mnt/anpr/entry/<date>/<time>/<plate>.jpg
                                                      -> with the event's pictures (any --image works with the forms above)
+  python send.py "Title" "Message body" --actions    -> the banner has Accept and Decline buttons (works with the forms above)
 
 Reads SERVER_URL (default http://localhost:8002) and API_KEY from .env or the
 environment. The server saves the message, then pushes it as a notification
@@ -30,6 +31,8 @@ def main(argv: list[str]) -> int:
             return 2
         image_path = argv[i + 1]
         argv = argv[:i] + argv[i + 2 :]
+    actionable = "--actions" in argv
+    argv = [arg for arg in argv if arg != "--actions"]
     if not 1 <= len(argv) <= 3:
         print(__doc__)
         return 2
@@ -43,6 +46,8 @@ def main(argv: list[str]) -> int:
         payload["device_id"] = device_id
     if image_path:
         payload["image_path"] = image_path
+    if actionable:
+        payload["actionable"] = True
     headers = {"Content-Type": "application/json"}
     if config.get("API_KEY"):
         headers["X-API-Key"] = config["API_KEY"]
