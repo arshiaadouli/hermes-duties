@@ -9,6 +9,9 @@
     "ios": {
       "bundleIdentifier": "com.fuelzone.messagelistener",
       "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
@@ -46,7 +49,11 @@
           }
         }
       ],
-      "expo-image"
+      "expo-image",
+      "expo-status-bar",
+      ["@clerk/expo", { "appleSignIn": false }],
+      "expo-secure-store",
+      "expo-font"
     ],
     "extra": {
       "eas": {

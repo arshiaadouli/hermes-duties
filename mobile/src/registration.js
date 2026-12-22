@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import { registerDevice } from './api';
+import { SERVER_URL } from './config';
+import { getDeviceId } from './deviceId';
 import { addPushTokenChangeListener, getPushRegistration } from './notifications';
 
 const MAX_RETRY_DELAY_MS = 30000;
@@ -8,10 +10,11 @@ const MAX_RETRY_DELAY_MS = 30000;
 // refresh() is called (the app came back to the foreground) or the push token
 // changes, and retries while the server can't be reached, waiting 1s, 2s,
 // 4s ... up to 30s between attempts.
+//   userId           who is signed in on the phone; undefined when the app does not know
 //   onStatus('on' | 'off' | 'expo-go' | 'error' | 'offline')
 //   onRegistered()   after each successful registration
 // Returns { refresh(), stop() }.
-export function startRegistration(deviceId, { onStatus, onRegistered }) {
+export function startRegistration(deviceId, { userId, onStatus, onRegistered }) {
   let stopped = false;
   let attempt = 0;
   let retryTimer = null;
@@ -36,6 +39,7 @@ export function startRegistration(deviceId, { onStatus, onRegistered }) {
         platform: Platform.OS,
         pushToken: push.pushToken,
         apnsEnvironment: push.apnsEnvironment,
+        userId,
       });
     } catch (e) {
       if (stopped || thisRun !== run) {
@@ -80,4 +84,20 @@ export function startRegistration(deviceId, { onStatus, onRegistered }) {
       tokenSub.remove();
     },
   };
+}
+
+// Nobody is signed in: the server forgets whose phone this is, so it gets no pushes meant
+// for a notification's users. A browser is not registered, so there is nothing to forget.
+// shortcut: tried once, so a sign-out while the server can't be reached leaves the phone the user's until the app next starts signed out or someone signs in; retry as startRegistration does if that matters.
+export async function forgetUser() {
+  if (Platform.OS === 'web' || !SERVER_URL) {
+    return;
+  }
+  const push = await getPushRegistration();
+  await registerDevice(await getDeviceId(), {
+    platform: Platform.OS,
+    pushToken: push.pushToken,
+    apnsEnvironment: push.apnsEnvironment,
+    userId: null,
+  });
 }

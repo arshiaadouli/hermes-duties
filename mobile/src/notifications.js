@@ -7,12 +7,29 @@ import * as Notifications from 'expo-notifications';
 // default too, for a push that arrives before the app has run once.
 export const CHANNEL_ID = 'messages';
 
-// The second type of notification has Accept and Decline buttons. The server's push only
-// names the category; the buttons themselves are registered here, so the id must match
-// ACTION_CATEGORY in server/app/push.py.
-export const ACTION_CATEGORY = 'accept_decline';
-export const ACCEPT_ACTION = 'accept';
-export const DECLINE_ACTION = 'decline';
+// A set of buttons, and what a press on each one does.
+//   id       what the phone reports when the button is pressed
+//   title    the text on the button
+//   onPress  called with the id of the message the banner was about
+const ACCEPT_DECLINE = [
+  { id: 'accept', title: 'Accept', onPress: (messageId) => console.log('accept', messageId) },
+  { id: 'decline', title: 'Decline', onPress: (messageId) => console.log('decline', messageId) },
+];
+
+// Which buttons a message's banner gets, by the type of application the message is about.
+// The type is the application's slug with "-" written "_" (anpr-gated is anpr_gated here):
+// the server's push names it as the banner's category (action_category in
+// server/app/push.py), so the phone picks the buttons even while the app is closed.
+// To give a type its own buttons, put its own list in place of ACCEPT_DECLINE.
+// An application type that is not listed gets a banner without buttons. The phone keeps
+// the buttons from the app's last start, so a change here shows once the app has been
+// opened again.
+const ACTION_CATEGORIES = {
+  accept_decline: ACCEPT_DECLINE, // a message about no application
+  anpr_gated: ACCEPT_DECLINE,
+  petrol_spy: ACCEPT_DECLINE,
+  price_board: ACCEPT_DECLINE,
+};
 
 // Show banners even while the app is open in the foreground (the default is
 // to show nothing). Pushes that arrive while the app is closed are shown by
@@ -50,45 +67,54 @@ export async function setupNotifications() {
   }
 }
 
-// Registers the buttons under ACTION_CATEGORY. Android keeps them on the phone, so a push
-// that arrives while the app is closed still gets them. A failure only costs the buttons,
-// not the permission prompt after it.
+// Registers every category's buttons. Android keeps them on the phone, so a push that
+// arrives while the app is closed still gets them. A failure only costs that category's
+// buttons, not the permission prompt after it.
 async function registerActionButtons() {
   if (Platform.OS === 'web') {
     return;
   }
-  try {
-    // opensAppToForeground: a press brings the app up, so its JavaScript is running to log
-    // the press. Once a press only has to call the server, turn it off and handle it in a
-    // background task instead.
-    await Notifications.setNotificationCategoryAsync(ACTION_CATEGORY, [
-      { identifier: ACCEPT_ACTION, buttonTitle: 'Accept', options: { opensAppToForeground: true } },
-      { identifier: DECLINE_ACTION, buttonTitle: 'Decline', options: { opensAppToForeground: true } },
-    ]);
-  } catch (e) {
-    console.warn('Could not set up the Accept / Decline buttons', e);
+  for (const [category, buttons] of Object.entries(ACTION_CATEGORIES)) {
+    try {
+      await Notifications.setNotificationCategoryAsync(
+        category,
+        // opensAppToForeground: a press brings the app up, so its JavaScript is running to
+        // call onPress. For a press that must not open the app, turn it off and handle the
+        // press in a background task instead.
+        buttons.map(({ id, title }) => ({
+          identifier: id,
+          buttonTitle: title,
+          options: { opensAppToForeground: true },
+        })),
+      );
+    } catch (e) {
+      console.warn(`Could not set up the ${category} buttons`, e);
+    }
   }
 }
 
-// Call with every response (a tap on a banner or on one of its buttons). Returns true if it
-// was a press on Accept or Decline, which is all this does with it for now: log it.
-export function handleActionResponse(response) {
-  const action = response?.actionIdentifier;
-  if (action !== ACCEPT_ACTION && action !== DECLINE_ACTION) {
+// Call with every response (a tap on a banner or on one of its buttons) and the id of the
+// message the banner was about. A press on a button calls that button's onPress and returns
+// true; a tap on the banner itself returns false.
+export function handleActionResponse(response, messageId) {
+  const category = response?.notification?.request?.content?.categoryIdentifier;
+  const button = ACTION_CATEGORIES[category]?.find((b) => b.id === response.actionIdentifier);
+  if (!button) {
     return false;
   }
-  console.log(action);
+  button.onPress(messageId);
   return true;
 }
 
 // Android only. A push with buttons is data-only (FCM's own banner can't have buttons), and
 // expo-notifications shows data-only pushes itself only while the app is closed or in the
 // background. With the app open it just reports the push, so show the banner here, with
-// the same buttons. An iPhone shows the push itself either way.
+// the buttons of its category (none, for an application type that is not listed). An iPhone
+// shows the push itself either way.
 // Call with every notification that arrives while the app is open.
 export async function showActionBannerWhileOpen(notification) {
   const { content, trigger } = notification.request;
-  if (Platform.OS !== 'android' || trigger?.type !== 'push' || content.categoryIdentifier !== ACTION_CATEGORY) {
+  if (Platform.OS !== 'android' || trigger?.type !== 'push' || !content.categoryIdentifier) {
     return;
   }
   // The copy is a local notification, not a push, so it can't come back through here.
@@ -97,7 +123,7 @@ export async function showActionBannerWhileOpen(notification) {
       title: content.title,
       body: content.body,
       data: content.data,
-      categoryIdentifier: ACTION_CATEGORY,
+      categoryIdentifier: content.categoryIdentifier,
     },
     trigger: { channelId: CHANNEL_ID },
   });
