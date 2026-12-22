@@ -46,6 +46,10 @@ def test_settings() -> Settings:
         update={
             "db_name": f"{base.db_name}_test",
             "api_key": None,
+            # Never the real key: the login tests answer for Clerk themselves.
+            "clerk_secret_key": "sk_test_fake",
+            # Tests never send real mail.
+            "smtp_password": None,
             # Whatever push setup .env has, tests start from none.
             "firebase_credentials": None,
             "apns_key_file": None,
@@ -90,6 +94,10 @@ def clean(raw_db, fcm, apns):
 
 @pytest.fixture(scope="session")
 def client(test_settings, raw_db, fcm, apns):
+    # Emptied first: this starts before `clean` runs, and the server refuses to start on a record
+    # in the shape from before notifications, which the test that ran just before may have left.
+    for name in raw_db.list_collection_names():
+        raw_db[name].delete_many({})
     with TestClient(create_app(test_settings, pusher=Pusher(fcm=fcm, apns=apns))) as c:
         yield c
 

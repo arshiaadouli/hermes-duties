@@ -6,10 +6,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 import app.config
 from app.config import Settings
-from app.push import PushResult, Pusher
+from app.push import ACTION_CATEGORY, PushResult, Pusher
 
 from .conftest import register
-from .test_api import new_device, send
+from .test_api import ids, new_device, send
 
 A = "device-aaaa-0001"
 B = "device-bbbb-0002"
@@ -43,14 +43,106 @@ def test_actionable_flag_reaches_the_push_of_both_platforms(client, fcm, apns):
     sent = client.post("/messages", json={"title": "Hello", "body": "World", "actionable": True}).json()
 
     assert sent["delivered"] == 2
-    assert fcm.calls[0][0].actionable and apns.calls[0][0].actionable
+    assert fcm.calls[0][0].category == apns.calls[0][0].category == ACTION_CATEGORY
     assert (fcm.calls[0][0].title, fcm.calls[0][0].body) == ("Hello", "World")
 
 
 def test_a_plain_message_is_not_actionable(client, fcm):
     register(client, A, push_token="ta")
     send(client, "Hello", "World")
-    assert not fcm.calls[0][0].actionable
+    assert fcm.calls[0][0].category is None
+
+
+def test_actionable_message_about_a_notification_names_its_type_as_the_button_category(client, fcm):
+    register(client, A, push_token="ta")
+    # A notification has to belong to an application, so that is made first.
+    application_id = client.post("/applications", json={"name": "Depot", "slug": "depot"}).json()["id"]
+    gate = {"name": "ANPR Gated", "slug": "anpr-gated", "application_id": application_id}
+    notification_id = client.post("/notifications", json=gate).json()["id"]
+    a_user_of(client, notification_id, A)
+    client.post("/messages", json={"title": "Hello", "notification_id": notification_id, "actionable": True})
+    client.post("/messages", json={"title": "Hello", "notification_id": notification_id})  # not actionable
+    # A sender that still uses the old name gets the notification's buttons too, not the general ones.
+    client.post("/messages", json={"title": "Hello", "application_id": notification_id, "actionable": True})
+    # The notification's slug, not its application's, with "_" for the "-" a category id can't have.
+    assert [notice.category for notice, _ in fcm.calls] == ["anpr_gated", None, "anpr_gated"]
+
+
+def a_user_of(client, notification_id, *device_ids, username="sam", **fields):
+    """Makes a user with a notification_users record for the notification, signed in on the (Android)
+    devices. Answers the user's id."""
+    user_id = client.post("/users", json={"username": username, **fields}).json()["id"]
+    client.post("/notification_users", json={"notification_id": notification_id, "user_id": user_id})
+    for device_id in device_ids:
+        register(client, device_id, user_id=user_id)
+    return user_id
+
+
+def tank_and_gate(client):
+    """Two notifications, by id."""
+    application_id = client.post("/applications", json={"name": "Depot", "slug": "depot"}).json()["id"]
+    return [
+        client.post("/notifications", json={"name": name, "slug": name, "application_id": application_id}).json()["id"]
+        for name in ("tank", "gate")
+    ]
+
+
+def test_message_about_a_notification_pushes_only_to_the_phones_of_its_users(client, fcm, apns):
+    register(client, A, push_token="ta")
+    register(client, B, push_token="tb")  # its user has a record for another notification only
+    register(client, C, platform="ios", push_token="tc")  # nobody is signed in on it
+    tank, gate = tank_and_gate(client)
+    sam = a_user_of(client, tank, A)
+    # A group that lists the notification does not make its users get the push.
+    yard = client.post("/groups", json={"name": "Yard", "slug": "yard", "notification_ids": [tank]}).json()["id"]
+    kim = a_user_of(client, gate, B, username="kim", group_ids=[yard])
+
+    def delivered(**fields):
+        return client.post("/messages", json={"title": "Low", "notification_id": tank, **fields}).json()["delivered"]
+
+    assert delivered() == 1
+    assert [t.token for t in fcm.calls[0][1]] == ["ta"]
+    assert apns.calls == []
+    # Naming a device does not get round that.
+    assert (delivered(device_id=B), delivered(device_id=A)) == (0, 1)
+    # A registration that leaves user_id out keeps who is signed in; null signs them out.
+    register(client, A)
+    assert delivered() == 1
+    register(client, A, user_id=None)
+    assert delivered() == 0
+    register(client, A, user_id=sam)
+    # Every user with a record gets it, on every phone, whatever the record's operations (sam's has none).
+    kims = client.post("/notification_users", json={"notification_id": tank, "user_id": kim, "operations": ["write"]}).json()
+    assert delivered() == 2
+    register(client, C, platform="ios", user_id=sam)
+    assert delivered() == 3
+    # Without the record, no push.
+    client.delete(f"/notification_users/{kims['id']}")
+    assert delivered() == 2
+    # A message about no notification still goes to every device.
+    assert send(client).json()["delivered"] == 3
+
+
+def test_list_and_search_for_a_user_have_only_the_messages_of_their_notifications(client):
+    tank, gate = tank_and_gate(client)
+    # In a group that lists the other notification: that does not count.
+    yard = client.post("/groups", json={"name": "Yard", "slug": "yard", "notification_ids": [gate]}).json()["id"]
+    sam = a_user_of(client, tank, group_ids=[yard])
+    about_tank = client.post("/messages", json={"title": "tank low", "notification_id": tank}).json()["id"]
+    client.post("/messages", json={"title": "tank gate open", "notification_id": gate})
+    about_none = send(client, "tank news").json()["id"]
+
+    def listed(**params):
+        return ids(client.get("/messages", params=params).json())
+
+    def found(**fields):
+        return ids(client.post("/messages/keyword", json={"value": "tank", **fields}).json())
+
+    assert listed(user_id=sam) == found(user_id=sam) == [about_none, about_tank]
+    assert len(listed()) == len(found()) == 3  # no user: every message
+    # A user who is gone has only the messages about no notification.
+    assert listed(user_id="0" * 24) == found(user_id="0" * 24) == [about_none]
+    assert client.get("/messages", params={"user_id": "sam"}).status_code == 422
 
 
 def test_targeted_send_pushes_only_to_that_device(client, fcm, apns):
@@ -128,6 +220,19 @@ def test_short_body_is_the_banner_text_and_the_list_preview(client, fcm):
     # Without one, the banner gets the whole body and the list its first 50 characters.
     sent = send(client, body="y" * 200).json()
     assert (fcm.calls[1][0].body, sent["short_body"]) == ("y" * 200, "y" * 50)
+
+
+def test_changing_or_deleting_a_message_pushes_nothing(client, fcm, apns):
+    register(client, A, push_token="ta")
+    register(client, B, platform="ios", push_token="tb")
+    sent = send(client, "Hello", "World").json()
+    assert (sent["delivered"], len(fcm.calls), len(apns.calls)) == (2, 1, 1)
+
+    changes = {"title": "Changed", "body": "New text", "short_body": "New"}
+    assert client.put(f"/messages/{sent['id']}", json=changes).status_code == 200
+    assert client.delete(f"/messages/{sent['id']}").status_code == 204
+    # The phones are told of neither: a banner one already shows stays as it was sent.
+    assert (len(fcm.calls), len(apns.calls)) == (1, 1)
 
 
 def test_health_reports_push_services(client):
@@ -228,3 +333,11 @@ def test_empty_credential_settings_mean_not_configured(test_settings, monkeypatc
     firebase_credentials, apns_key_file = settings.firebase_credentials, settings.apns_key_file
     assert firebase_credentials is None
     assert apns_key_file is None
+
+
+def test_a_slug_typed_in_as_a_number_still_names_the_button_category(client, fcm, raw_db):
+    register(client, A, push_token="ta")
+    notification_id = str(raw_db.notifications.insert_one({"name": "Gate", "slug": 12}).inserted_id)  # by hand
+    a_user_of(client, notification_id, A)
+    r = client.post("/messages", json={"title": "Hello", "notification_id": notification_id, "actionable": True})
+    assert (r.status_code, fcm.calls[0][0].category) == (201, "12")  # once: stored, then a 500 and no push

@@ -54,7 +54,7 @@ def test_fcm_message_carries_the_banner_picture_and_all_links():
 def test_actionable_fcm_message_is_data_only_with_the_same_title_and_text():
     # Buttons can only be added by the app (expo-notifications), which builds the banner
     # from a data-only message; an FCM `notification` block would be drawn without them.
-    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", actionable=True), "tok")
+    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", category=ACTION_CATEGORY), "tok")
     assert m.token == "tok"
     assert m.notification is None
     assert m.android.priority == "high"
@@ -71,7 +71,7 @@ def test_actionable_fcm_message_is_data_only_with_the_same_title_and_text():
 
 def test_actionable_fcm_message_still_carries_the_picture_links():
     links = {"banner": "http://h/media/x/banner.jpg?sig=aa"}
-    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", links, actionable=True), "tok")
+    m = fcm_message(PushNotice(MESSAGE_ID, "Hi", "There", links, category=ACTION_CATEGORY), "tok")
     assert json.loads(m.data["images"]) == links
     assert m.android.notification is None  # data-only: FCM can't show the picture
 
