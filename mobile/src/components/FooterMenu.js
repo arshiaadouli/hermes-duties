@@ -9,8 +9,12 @@ import {
 } from "react-native";
 import Animated, {
   cubicBezier,
+  useAnimatedStyle,
   useReducedMotion,
+  useSharedValue,
+  withSpring,
 } from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -72,11 +76,17 @@ export const footerTouched = () => DeviceEventEmitter.emit(TOUCHED);
 const FOLD_AFTER = 48;
 // A scroll sends an event every frame, so a longer gap means a new move began.
 const NEW_MOVE_AFTER = 200;
-// The round button: 56 is easy to hit and leaves the page most of the corner.
+// How far the folded button must be dragged sideways to go to the page beside.
+const SWIPE_AFTER = 40;
+// The round button: 56 is easy to hit and covers little of the page.
 const BUTTON = 56;
-// Starts gently and settles softly; the fold takes MORPH milliseconds.
-const EASE = cubicBezier(0.4, 0, 0.2, 1);
-const MORPH = 340;
+// Starts gently and settles softly over a long tail; the fold takes MORPH milliseconds.
+const EASE = cubicBezier(0.45, 0, 0.2, 1);
+const MORPH = 450;
+// The links and the menu icon cross-fade: each starts before the other has gone, so the shape
+// is never empty. FADE_OUT is the going one's time, the coming one starts after it overlaps.
+const FADE_OUT = 200;
+const FADE_IN_AFTER = 150;
 // The bar fills the screen less 16 each side, at most max-w-md.
 const SIDE = 16;
 const MAX_WIDTH = 448;
@@ -100,7 +110,7 @@ const ITEM = "h-auto grow flex-col gap-0.5 rounded-full px-1 py-1.5 sm:h-auto";
 // (App.js), so it stays put while they change: `navigation` is the container's ref, and
 // `current` the name of the screen that shows. A screen that scrolls leaves room for it under
 // its last row. It is one shape that changes: a bar across the bottom while the user picks a
-// page, and, once they scroll down to read, a round button in the bottom right corner. The
+// page, and, once they scroll down to read, a round button at the bottom centre. The
 // links fade as it folds and come back, with the current page still marked, as it opens.
 export default function FooterMenu({ navigation, current }) {
   const { bottom } = useSafeAreaInsets();
@@ -117,6 +127,15 @@ export default function FooterMenu({ navigation, current }) {
   // whether it is held from folding the bar.
   const move = useRef({ from: 0, last: 0, held: false });
   const idle = useRef();
+  // The folded button follows a sideways drag by half, and springs home when let go.
+  const drag = useSharedValue(0);
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: drag.value }],
+  }));
+  // dragged: this touch dragged the button, so it is not a press (a browser still sends one).
+  // swiped: the page that opens came from a drag, which keeps the bar folded.
+  const dragged = useRef(false);
+  const swiped = useRef(false);
 
   const restartIdle = () => {
     clearTimeout(idle.current);
@@ -165,8 +184,46 @@ export default function FooterMenu({ navigation, current }) {
       sub.remove();
     };
   }, []);
-  // A page that opens shows the whole bar, also when no touch opened it (a tapped notification).
-  useEffect(show, [current]);
+  // A page that opens shows the whole bar, also when no touch opened it (a tapped notification),
+  // but not when a drag of the folded button opened it, so the drags can go on through the pages.
+  useEffect(() => {
+    if (swiped.current) {
+      swiped.current = false;
+    } else {
+      show();
+    }
+  }, [current]);
+  // popTo: back to the drawer (off Details if that is open), showing this page.
+  const go = (name) =>
+    navigation.dispatch(StackActions.popTo("Main", { screen: name }));
+  // The folded button dragged left or right goes to the page left or right of this one in the
+  // bar. Past either end, and on Details (not in the bar), it only springs back.
+  const here = LINKS.findIndex((link) => link.name === current);
+  const swipe = Gesture.Pan()
+    .runOnJS(true)
+    .enabled(!open)
+    // Sideways only, past a slip of the finger.
+    .activeOffsetX([-15, 15])
+    .failOffsetY([-15, 15])
+    .onBegin(() => {
+      dragged.current = false;
+    })
+    .onStart(() => {
+      dragged.current = true;
+    })
+    .onUpdate(({ translationX }) => {
+      drag.value = translationX / 2;
+    })
+    .onEnd(({ translationX }, success) => {
+      const next = here >= 0 && LINKS[here + Math.sign(translationX)];
+      if (success && next && Math.abs(translationX) > SWIPE_AFTER) {
+        swiped.current = true;
+        go(next.name);
+      }
+    })
+    .onFinalize(() => {
+      drag.value = withSpring(0);
+    });
   if (typing) {
     return null;
   }
@@ -174,116 +231,132 @@ export default function FooterMenu({ navigation, current }) {
   const barWidth = Math.min(width - 2 * SIDE, MAX_WIDTH);
   return (
     <>
-      {/* Not overflow-hidden, which would cut off the shadow on an iPhone: the view inside clips.
-          Only as big as the bar or the button, so a press beside it goes to the screen under it. */}
+      {/* Centres the bar and the button alike, so the shape narrows evenly from both sides.
+          box-none: a press beside it goes to the screen under it. Moved by a drag of the button. */}
       <Animated.View
-        style={{
-          position: "absolute",
-          bottom: bottom + 12,
-          right: open ? (width - barWidth) / 2 : SIDE,
-          width: open ? barWidth : BUTTON,
-          height: open ? barHeight : BUTTON,
-          borderRadius: 9999,
-          borderWidth: 1,
-          borderColor: open ? BORDER[colorScheme] : PRIMARY[colorScheme],
-          backgroundColor: open ? CARD[colorScheme] : PRIMARY[colorScheme],
-          boxShadow: SHADOW,
-          ...glide(
-            still,
-            ["right", "width", "height", "borderColor", "backgroundColor"],
-            MORPH,
-          ),
-        }}
-      >
-        <View className="absolute inset-0 overflow-hidden rounded-full">
-          {/* Pinned to the right as the bar narrows towards that corner; they fade first as it
-              folds, and last as it opens. Hidden from screen readers while folded. */}
-          <Animated.View
-            aria-hidden={!open}
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              width: barWidth - 2,
-              opacity: open ? 1 : 0,
-              pointerEvents: open ? "auto" : "none",
-              ...glide(still, "opacity", open ? 160 : 120, open ? 180 : 0),
-            }}
-          >
-            <View
-              className="flex-row gap-1 p-1.5"
-              // + 2: the border round it.
-              onLayout={(e) => setBarHeight(e.nativeEvent.layout.height + 2)}
-            >
-              {LINKS.map(({ name, icon }) => {
-                const active = current === name;
-                return (
-                  <Button
-                    key={name}
-                    variant="ghost"
-                    role="link"
-                    aria-selected={active}
-                    focusable={open}
-                    className={cn(ITEM, active && "bg-accent")}
-                    // popTo: back to the drawer (off Details if that is open), showing this page.
-                    onPress={() =>
-                      navigation.dispatch(
-                        StackActions.popTo("Main", { screen: name }),
-                      )
-                    }
-                  >
-                    <MaterialIcons
-                      name={icon}
-                      size={22}
-                      color={active ? ACTIVE[colorScheme] : INACTIVE}
-                    />
-                    <Text
-                      className={cn(
-                        "text-xs",
-                        !active && "text-muted-foreground",
-                      )}
-                    >
-                      {name}
-                    </Text>
-                  </Button>
-                );
-              })}
-            </View>
-          </Animated.View>
-        </View>
-        {/* The folded form: the menu icon, which shows once the bar has narrowed. */}
-        <Animated.View
-          aria-hidden={open}
-          style={{
+        style={[
+          {
             position: "absolute",
-            top: 0,
-            right: 0,
-            bottom: 0,
             left: 0,
-            opacity: open ? 0 : 1,
-            transform: [{ scale: open ? 0.6 : 1 }],
-            pointerEvents: open ? "none" : "auto",
+            right: 0,
+            bottom: bottom + 12,
+            alignItems: "center",
+            pointerEvents: "box-none",
+          },
+          dragStyle,
+        ]}
+      >
+        {/* Not overflow-hidden, which would cut off the shadow on an iPhone: the view inside clips. */}
+        <Animated.View
+          style={{
+            width: open ? barWidth : BUTTON,
+            height: open ? barHeight : BUTTON,
+            borderRadius: 9999,
+            borderWidth: 1,
+            borderColor: open ? BORDER[colorScheme] : PRIMARY[colorScheme],
+            backgroundColor: open ? CARD[colorScheme] : PRIMARY[colorScheme],
+            boxShadow: SHADOW,
             ...glide(
               still,
-              ["opacity", "transform"],
-              open ? 100 : 140,
-              open ? 0 : MORPH - 140,
+              ["width", "height", "borderColor", "backgroundColor"],
+              MORPH,
             ),
           }}
         >
-          <Pressable
-            role="button"
-            aria-label="Open menu"
-            focusable={!open}
-            className="flex-1 items-center justify-center rounded-full active:opacity-70"
-            onPress={show}
-          >
-            <MaterialIcons
-              name="menu"
-              size={26}
-              color={ON_PRIMARY[colorScheme]}
-            />
-          </Pressable>
+          {/* items-center: the links keep their width and stay centred as the bar narrows round
+              them. They fade first as it folds, and last as it opens. Hidden from screen readers
+              while folded. */}
+          <View className="absolute inset-0 items-center overflow-hidden rounded-full">
+            <Animated.View
+              aria-hidden={!open}
+              style={{
+                width: barWidth - 2,
+                opacity: open ? 1 : 0,
+                pointerEvents: open ? "auto" : "none",
+                ...glide(
+                  still,
+                  "opacity",
+                  open ? MORPH - FADE_IN_AFTER : FADE_OUT,
+                  open ? FADE_IN_AFTER : 0,
+                ),
+              }}
+            >
+              <View
+                className="flex-row gap-1 p-1.5"
+                // + 2: the border round it.
+                onLayout={(e) => setBarHeight(e.nativeEvent.layout.height + 2)}
+              >
+                {LINKS.map(({ name, icon }) => {
+                  const active = current === name;
+                  return (
+                    <Button
+                      key={name}
+                      variant="ghost"
+                      role="link"
+                      aria-selected={active}
+                      focusable={open}
+                      className={cn(ITEM, active && "bg-accent")}
+                      onPress={() => go(name)}
+                    >
+                      <MaterialIcons
+                        name={icon}
+                        size={22}
+                        color={active ? ACTIVE[colorScheme] : INACTIVE}
+                      />
+                      <Text
+                        className={cn(
+                          "text-xs",
+                          !active && "text-muted-foreground",
+                        )}
+                      >
+                        {name}
+                      </Text>
+                    </Button>
+                  );
+                })}
+              </View>
+            </Animated.View>
+          </View>
+          {/* The folded form: the menu icon, which grows in as the links fade. */}
+          <GestureDetector gesture={swipe}>
+            <Animated.View
+              aria-hidden={open}
+              style={{
+                position: "absolute",
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                opacity: open ? 0 : 1,
+                transform: [{ scale: open ? 0.8 : 1 }],
+                pointerEvents: open ? "none" : "auto",
+                ...glide(
+                  still,
+                  ["opacity", "transform"],
+                  open ? FADE_OUT : MORPH - FADE_IN_AFTER,
+                  open ? 0 : FADE_IN_AFTER,
+                ),
+              }}
+            >
+              <Pressable
+                role="button"
+                aria-label="Open menu"
+                focusable={!open}
+                className="flex-1 items-center justify-center rounded-full active:opacity-70"
+                onPress={() => {
+                  if (!dragged.current) {
+                    show();
+                  }
+                }}
+              >
+                <MaterialIcons
+                  name="menu"
+                  size={26}
+                  color={ON_PRIMARY[colorScheme]}
+                />
+              </Pressable>
+            </Animated.View>
+          </GestureDetector>
         </Animated.View>
       </Animated.View>
       {/* Asked first: here Sign out is one press away, beside the links, and signing in again takes a code. */}
