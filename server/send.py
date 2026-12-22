@@ -6,10 +6,15 @@ Usage:
   python send.py "Title" "Message body" --image /mnt/anpr/entry/<date>/<time>/<plate>.jpg
                                                      -> with the event's pictures (any --image works with the forms above)
   python send.py "Title" "Message body" --actions    -> the banner has Accept and Decline buttons (works with the forms above)
+  python send.py "Title" "Message body" --notification <notification-id>
+                                                     -> says which notification the message is about: only the phones of
+                                                        its users (notification_users) get the push; with --actions the
+                                                        buttons are that notification's (works with the forms above)
 
 Reads SERVER_URL (default http://localhost:8002) and API_KEY from .env or the
 environment. The server saves the message, then pushes it as a notification
-(FCM for Android, APNs for iPhone). Every phone also sees it in the app's list.
+(FCM for Android, APNs for iPhone). The app's list shows it too: a message about a
+notification only to that notification's users (notification_users).
 """
 
 import json
@@ -23,14 +28,15 @@ from dotenv import dotenv_values
 
 
 def main(argv: list[str]) -> int:
-    image_path = None
-    if "--image" in argv:
-        i = argv.index("--image")
-        if i + 1 >= len(argv):
-            print(__doc__)
-            return 2
-        image_path = argv[i + 1]
-        argv = argv[:i] + argv[i + 2 :]
+    values = {}
+    for option in ("--image", "--notification"):  # the two options that take a value
+        if option in argv:
+            i = argv.index(option)
+            if i + 1 >= len(argv):
+                print(__doc__)
+                return 2
+            values[option] = argv[i + 1]
+            argv = argv[:i] + argv[i + 2 :]
     actionable = "--actions" in argv
     argv = [arg for arg in argv if arg != "--actions"]
     if not 1 <= len(argv) <= 3:
@@ -44,8 +50,10 @@ def main(argv: list[str]) -> int:
     payload = {"title": title, "body": body}
     if device_id:
         payload["device_id"] = device_id
-    if image_path:
-        payload["image_path"] = image_path
+    if "--image" in values:
+        payload["image_path"] = values["--image"]
+    if "--notification" in values:
+        payload["notification_id"] = values["--notification"]
     if actionable:
         payload["actionable"] = True
     headers = {"Content-Type": "application/json"}

@@ -11,7 +11,7 @@ import firebase_admin
 from firebase_admin import credentials, messaging
 from google.auth.transport.requests import Request as GoogleAuthRequest
 
-from .push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
+from .push import PushNotice, PushResult, PushTarget
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ def fcm_message(notice: PushNotice, token: str) -> messaging.Message:
     if notice.images:
         data["images"] = json.dumps(notice.images, separators=(",", ":"))
     banner = android_banner = None
-    if notice.actionable:
+    if notice.category:
         # A banner that FCM's `notification` block draws can't have buttons, so this one
         # is data-only and the app's expo-notifications builds the banner itself from
         # these keys: title, message (the text), categoryId (which buttons), channelId, tag.
@@ -35,7 +35,7 @@ def fcm_message(notice: PushNotice, token: str) -> messaging.Message:
         data.update(
             title=notice.title,
             message=notice.body,
-            categoryId=ACTION_CATEGORY,
+            categoryId=notice.category,
             channelId=FCM_CHANNEL_ID,
             tag=notice.message_id,  # a repeat replaces the banner instead of stacking
         )

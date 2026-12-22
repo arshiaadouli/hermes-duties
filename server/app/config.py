@@ -19,9 +19,16 @@ class Settings(BaseSettings):
     # computer only. 8002 because 8000 and 8001 are taken on the dev computer.
     host: str = "0.0.0.0"
     port: int = 8002
-    # Optional shared secret. When set, POST /messages and GET /devices need
-    # the header `X-API-Key: <value>`. The phone app's paths stay open.
+    # Optional shared secret. When set, every call needs the header `X-API-Key: <value>` but the ones
+    # the phone app makes without a key: login, GET /messages, the pictures, its own registration
+    # (PUT /devices/{id}) and reading notifications.
     api_key: str | None = None
+    # The app's login (POST /login) hands out Clerk sessions with this: the Secret key
+    # from the Clerk dashboard > API keys. Unset: nobody can log in.
+    clerk_secret_key: str | None = None
+    # Email (app/mail.py): the password of the mailbox the mail is sent from.
+    # Unset: no mail can be sent.
+    smtp_password: str | None = None
 
     # Android pushes (FCM): the Firebase service-account JSON. Unset: Android is skipped.
     firebase_credentials: Path | None = None
@@ -48,7 +55,15 @@ class Settings(BaseSettings):
     # notification goes out without a picture.
     anpr_wait_seconds: float = 5.0
 
-    @field_validator("firebase_credentials", "apns_key_file", "public_base_url", "media_secret", mode="before")
+    @field_validator(
+        "firebase_credentials",
+        "apns_key_file",
+        "public_base_url",
+        "media_secret",
+        "clerk_secret_key",
+        "smtp_password",
+        mode="before",
+    )
     @classmethod
     def _empty_means_unset(cls, value):
         """FIREBASE_CREDENTIALS= (empty) means not configured, not the current folder."""

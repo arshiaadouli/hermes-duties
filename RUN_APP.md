@@ -208,6 +208,15 @@ npx eas-cli@latest build --platform ios --profile development
 
 Then run step 6 and repeat step 8 on the iPhone.
 
+**Building again later:** EAS keeps the certificates from the first build, so later builds need no Apple sign-in. When the build finishes, the command prints its install link:
+
+```bash
+cd mobile
+npx eas-cli@latest build --platform ios --profile development --non-interactive
+```
+
+A new iPhone has to be added to the profile. Run `device:create` on it, then build without `--non-interactive` and sign in to Apple when asked.
+
 **About the two Apple push servers:** development builds get *sandbox* push tokens, and `preview` and `production` builds get *production* ones. The app tells the server which kind it has, so you don't set this anywhere.
 
 For a standalone iPhone install, use `--profile preview`. For TestFlight or the App Store, build with `--profile production`, then run `npx eas-cli@latest submit --platform ios`.
@@ -230,5 +239,6 @@ For a standalone iPhone install, use `--profile preview`. For TestFlight or the 
 | Messages show in the list but no banner on Android | Check that the *Incoming messages* notification category isn't muted. On Xiaomi, Samsung, Huawei and similar phones, set the app's battery use to *Unrestricted*. A force-stopped app gets no pushes until it's opened again. |
 | iPhone: no banner, and the server log shows `BadDeviceToken` | The token and the server don't match: `APNS_BUNDLE_ID` differs from the app's bundle ID, or the push key isn't valid for that environment (step 10, choose Sandbox & Production). |
 | iPhone: `InvalidProviderToken` in the server log | `APNS_KEY_ID` or `APNS_TEAM_ID` doesn't match the `.p8` key. |
+| iPhone build fails: `Provisioning profile ... doesn't include the ... entitlement` | A plugin in `mobile/app.json` asks for an iPhone capability that the stored profile lacks. If the app doesn't use the capability, turn it off in the plugin's options. That's why `@clerk/expo` has `appleSignIn: false`: login is by emailed code, not Sign in with Apple. If the app does need it, build without `--non-interactive` and sign in to Apple, so EAS makes a new profile. |
 | The project won't run after upgrading Expo | Run `npx expo install --fix` in `mobile/`, then make a new development build (step 5). |
 | The Device ID changed | The ID is kept in the app's storage. Expo Go and the installed app have separate storage, so they show different IDs. Uninstalling the app (or clearing its data) clears it, so you get a new ID. Switching between the development and standalone builds keeps it. |

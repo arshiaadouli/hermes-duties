@@ -294,6 +294,34 @@ def test_media_route_rejects_odd_names_and_missing_files(picture_client):
     assert picture_client.get("/media/not-an-id/banner.jpg", params={"sig": ok_sig}).status_code == 422
 
 
+def test_one_message_read_or_changed_by_id_keeps_its_picture_links(picture_client, anpr_root):
+    post(picture_client, image_path=str(make_event(anpr_root)))
+    listed = picture_client.get("/messages").json()[0]
+    assert listed["images"]["banner"]
+    one = f"/messages/{listed['id']}"
+    r = picture_client.get(one)
+    assert (r.status_code, r.json()) == (200, listed)
+    r = picture_client.put(one, json={"title": "Changed"})
+    assert (r.status_code, r.json()) == (200, listed | {"title": "Changed"})
+
+
+def test_deleting_a_message_removes_its_pictures_and_no_others(picture_client, anpr_root):
+    event = make_event(anpr_root)
+    originals = sorted(p.name for p in event.iterdir())
+    gone, kept = (post(picture_client, image_path=str(event)).json() for _ in range(2))
+    media_dir = picture_client.app.state.settings.media_dir
+    banner, kept_banner = (path_of(message["images"]["banner"]) for message in (gone, kept))
+    assert (media_dir / gone["id"]).is_dir() and picture_client.get(banner).status_code == 200
+
+    assert picture_client.delete(f"/messages/{gone['id']}").status_code == 204
+
+    assert not (media_dir / gone["id"]).exists()
+    assert picture_client.get(banner).status_code == 404  # the link is still signed right: the picture is gone
+    # The other message's copies stay, and so do the camera's own files.
+    assert (media_dir / kept["id"]).is_dir() and picture_client.get(kept_banner).status_code == 200
+    assert sorted(p.name for p in event.iterdir()) == originals
+
+
 @pytest.mark.parametrize(
     "path",
     ["/etc/passwd", "relative/x.jpg", "/mnt/anpr/entry/../../etc/passwd", "{root}/missing.jpg", "{root}"],

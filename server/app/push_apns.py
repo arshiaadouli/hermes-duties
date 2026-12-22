@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import httpx2
 import jwt
 
-from .push import ACTION_CATEGORY, PushNotice, PushResult, PushTarget
+from .push import PushNotice, PushResult, PushTarget
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +28,9 @@ def apns_payload(notice: PushNotice) -> dict:
         "aps": {"alert": {"title": notice.title, "body": notice.body}, "sound": "default"},
         "message_id": notice.message_id,
     }
-    if notice.actionable:
-        # The app registered Accept and Decline buttons under this category id.
-        payload["aps"]["category"] = ACTION_CATEGORY
+    if notice.category:
+        # The app registered this category's buttons under the same id.
+        payload["aps"]["category"] = notice.category
     if notice.images:
         # iOS only shows a banner picture through a Notification Service Extension in
         # the app, which downloads `image_url` when mutable-content is set. Without that

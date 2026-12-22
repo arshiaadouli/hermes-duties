@@ -21,10 +21,19 @@ ApnsEnvironment = Literal["development", "production"]
 BANNER_BODY_MAX_BYTES = 1000
 ELLIPSIS = "…"
 
-# The second type of notification has Accept and Decline buttons. The push only names the
-# buttons' category; the app registers the buttons under the same id (ACTION_CATEGORY in
-# mobile/src/notifications.js), so change both together. No ":" or "-" in it.
+# The second type of notification has buttons. The push only names the buttons' category;
+# the app registers each category's buttons under the same id (ACTION_CATEGORIES in
+# mobile/src/notifications.js). A message about a notification names that notification's
+# type (action_category below); this one is for a message about no notification, so change
+# it together with the app's. No ":" or "-" in it.
 ACTION_CATEGORY = "accept_decline"
+
+
+def action_category(notification_slug: str | None) -> str:
+    """The category of a message's buttons: the type of notification the message is about,
+    which is the notification's slug with "_" for the "-" a category id can't have."""
+    # str(): a slug typed in by hand as a number is still a name.
+    return str(notification_slug).replace("-", "_") if notification_slug else ACTION_CATEGORY
 
 
 @dataclass(frozen=True)
@@ -42,8 +51,8 @@ class PushNotice:
     body: str
     # Links to the message's pictures ("banner", "detail", "plate"); empty: no pictures.
     images: dict[str, str] = field(default_factory=dict)
-    # True: the banner gets Accept and Decline buttons (the second type of notification).
-    actionable: bool = False
+    # The category of the banner's buttons (the second type of notification); None: no buttons.
+    category: str | None = None
 
     @property
     def image_url(self) -> str | None:

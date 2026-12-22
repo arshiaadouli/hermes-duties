@@ -32,6 +32,7 @@ def push_message(
     body: str = "",
     device_id: str | None = None,
     *,
+    notification_id: str | None = None,
     server_url: str = "http://localhost:8002",
     api_key: str | None = None,
     timeout: float = 15,
@@ -43,6 +44,9 @@ def push_message(
                 bytes; the app's list shows it all.
     device_id   send to one phone only: the Device ID the app shows on screen.
                 Leave it out to send to every phone.
+    notification_id   the id of the notification the message is about (GET /notifications
+                lists them). The push then goes only to the phones of its users (notification_users).
+                Leave it out for a message about none.
     api_key     needed only if the server's .env sets API_KEY.
 
     Returns the server's answer, for example:
@@ -52,6 +56,8 @@ def push_message(
     payload = {"title": title, "body": body}
     if device_id:
         payload["device_id"] = device_id
+    if notification_id:
+        payload["notification_id"] = notification_id
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["X-API-Key"] = api_key
@@ -76,7 +82,7 @@ def push_message(
 
 def list_devices(*, server_url: str = "http://localhost:8002", api_key: str | None = None) -> list[dict]:
     """The registered phones, most recently seen first. `can_push` says whether
-    the server has a push token for it."""
+    the server has a push token for it; `group` is the phone's group record, or None."""
     headers = {"X-API-Key": api_key} if api_key else {}
     request = urllib.request.Request(f"{server_url.rstrip('/')}/devices", headers=headers)
     try:

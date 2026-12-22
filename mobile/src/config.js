@@ -24,3 +24,16 @@ const webHost = Platform.OS === 'web' && typeof window !== 'undefined' ? window.
 export const SERVER_URL =
   SERVER_URL_SETTING ||
   (devHost ? `http://${devHost}:${SERVER_PORT}` : webHost ? `http://${webHost}:${SERVER_PORT}` : '');
+
+// Clerk's Publishable key ('pk_test_...' or 'pk_live_...'). Clerk keeps the
+// signed-in session; the emailed login code is checked by our own server.
+// `npx clerk env pull` writes it to mobile/.env.local, which `npx expo start` reads.
+// That file is not sent to EAS Build, so before building a standalone app put the
+// key in place of the '' below. It is not a secret; the Secret key belongs in
+// server/.env only.
+export const CLERK_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
+
+// The server's API_KEY (server/.env), for the calls in api.js that need one. Set it in
+// mobile/.env.local as EXPO_PUBLIC_API_KEY.
+// shortcut: anyone who has the app or its web page can read this key out of the bundle and make every admin call with it; before giving a build to anyone, have the server check the user's Clerk session instead.
+export const API_KEY = process.env.EXPO_PUBLIC_API_KEY || '';

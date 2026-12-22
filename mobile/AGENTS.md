@@ -2,6 +2,10 @@ This is the MessageListener mobile app: an Expo/React Native app in plain JavaSc
 
 The app ID is `com.fuelzone.messagelistener` (`android.package` and `ios.bundleIdentifier` in `app.json`). It must match the Firebase Android app in `google-services.json` and the server's `APNS_BUNDLE_ID`.
 
+## UI: shadcn
+
+Screens are built from the shadcn components in `src/components/ui` (React Native Reusables on NativeWind) and styled with `className`, not `StyleSheet`. The theme colours are the CSS variables in `global.css`. To add a component, take its source from `https://reactnativereusables.com/r/nativewind/<name>.json`, remove the TypeScript types, and import `cn` from `src/lib/utils.js` by relative path. `expo-image` takes no `className`, so pictures keep a `style`. Icons come from `@expo/vector-icons` (`import MaterialIcons from "@expo/vector-icons/MaterialIcons"`), which is font-based and needs no new development build; the older ones are drawn as views (the X in `dialog.js`, the bars in `HeaderMenu.js`). Do not use `lucide-react-native`: it needs `react-native-svg`, which is not installed. A modal is a `FormDialog` or a `ConfirmDialog` from `src/components/dialogs.js` (its header shows how to open one); a new kind of dialog goes in that file, not in a screen. The Settings screen is one file per section in `src/screens/settings/`; the note at the top of `SettingsScreen.js` says how to add one.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

@@ -152,7 +152,7 @@ def test_apns_payload_without_pictures_is_plain():
 
 
 def test_actionable_apns_payload_names_the_button_category():
-    payload = apns_payload(PushNotice(NOTICE.message_id, "Hello", "World", actionable=True))
+    payload = apns_payload(PushNotice(NOTICE.message_id, "Hello", "World", category=ACTION_CATEGORY))
     assert payload["aps"]["alert"] == {"title": "Hello", "body": "World"}  # same title and text
     assert payload["aps"]["category"] == ACTION_CATEGORY
 
